@@ -321,14 +321,14 @@ export function AnalyticsPanel({
           TOP COMMAND SCOPE BAR: Event Selector + Telemetry Export + Quick Open
          ===================================================================== */}
       <div className="flex flex-col gap-2.5 rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-2.5 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:px-4">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2.5 py-1 font-mono-tech text-[10px] font-bold tracking-wider text-emerald-300 uppercase">
+        <div className="flex w-full min-w-0 flex-1 items-center gap-2">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2.5 py-1 font-mono-tech text-[10px] font-bold tracking-wider text-emerald-300 uppercase">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
             <span>LIVE HUD</span>
           </span>
 
           {events.length > 0 ? (
-            <div className="min-w-[180px] flex-1 sm:max-w-[260px]">
+            <div className="min-w-0 flex-1 sm:max-w-[260px]">
               <DropdownSelect
                 size="sm"
                 icon={CalendarRange}
@@ -353,32 +353,53 @@ export function AnalyticsPanel({
               />
             </div>
           ) : (
-            <span className="text-xs font-semibold text-white/70">No events created yet</span>
+            <span className="truncate text-xs font-semibold text-white/70">
+              No events created yet
+            </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
           <DropdownMenu
             align="right"
             ariaLabel="Export analytics reports"
             menuWidthClass="w-52"
             items={exportItems}
+            className="w-full sm:w-auto"
             trigger={() => (
-              <span className={buttonVariants({ variant: "cmsPill", size: "sm" })}>
-                <Download className="h-3.5 w-3.5 text-[#fbcfe8]" />
+              <span
+                className={buttonVariants({
+                  variant: "cmsPill",
+                  size: "sm",
+                  fullWidth: true,
+                })}
+              >
+                <Download className="h-3.5 w-3.5 shrink-0 text-[#fbcfe8]" />
                 <span>Export</span>
               </span>
             )}
           />
 
           {event.id ? (
-            <Button variant="cmsPrimary" size="sm" onClick={() => onNavigateTab("event-prizes")}>
+            <Button
+              variant="cmsPrimary"
+              size="sm"
+              fullWidth
+              className="sm:w-auto"
+              onClick={() => onNavigateTab("event-prizes")}
+            >
               <span>Manage Event</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
             </Button>
           ) : (
-            <Button variant="cmsPrimary" size="sm" onClick={onCreateNewEvent}>
-              <Plus className="h-3.5 w-3.5" />
+            <Button
+              variant="cmsPrimary"
+              size="sm"
+              fullWidth
+              className="sm:w-auto"
+              onClick={onCreateNewEvent}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Create First Event</span>
             </Button>
           )}
