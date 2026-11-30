@@ -13,6 +13,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { updateAdminEventConfigAction } from "@/features/admin/actions";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { useStageDirector } from "@/features/spin/stage-director-context";
+import { adminEventFormSchema, sanitizeIntegerInput } from "@/lib/validation/admin";
 import { RotateCcw, Save, Sliders } from "lucide-react";
 import { useCallback, useState } from "react";
 
@@ -78,18 +79,23 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   const [subtitleEn, setSubtitleEn] = useState(event.content.subtitle.en);
   const [wallTitleEn, setWallTitleEn] = useState(event.content.wallTitle.en);
   const [status, setStatus] = useState<DynamicEventConfig["status"]>(event.status);
-  const [budgetCapPhp, setBudgetCapPhp] = useState(event.budgetCapPhp);
+  const [budgetCapInput, setBudgetCapInput] = useState(
+    event.budgetCapPhp > 0 ? String(event.budgetCapPhp) : "",
+  );
   const [endsDate, setEndsDate] = useState(() => isoToCalendarDate(event.endsAtIso));
   const [showAmounts, setShowAmounts] = useState(event.settings.showAmounts);
   const [showGuardianField, setShowGuardianField] = useState(event.settings.showGuardianField);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [isSaving, setIsSaving] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"save" | "discard" | null>(null);
 
+  const budgetCapPhp = budgetCapInput ? Number.parseInt(budgetCapInput, 10) || 0 : 0;
+
   const hasChanges =
     event.id === "" ||
     status !== event.status ||
-    Number(budgetCapPhp) !== event.budgetCapPhp ||
+    budgetCapPhp !== event.budgetCapPhp ||
     endsDate !== isoToCalendarDate(event.endsAtIso) ||
     titleEn !== event.content.title.en ||
     titleFil !== event.content.title.fil ||
@@ -97,6 +103,35 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     wallTitleEn !== event.content.wallTitle.en ||
     showAmounts !== event.settings.showAmounts ||
     showGuardianField !== event.settings.showGuardianField;
+
+  const validateBeforeSave = (): boolean => {
+    const parsed = adminEventFormSchema.safeParse({
+      status,
+      budgetCapPhp,
+      titleEn,
+      titleFil,
+      wallTitleEn,
+      subtitleEn,
+      endsDate,
+    });
+    if (!parsed.success) {
+      const nextErrors: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] ?? "titleEn");
+        if (!nextErrors[key]) {
+          nextErrors[key] = issue.message;
+        }
+      }
+      setFieldErrors(nextErrors);
+      toast({
+        message: parsed.error.issues[0]?.message ?? "Please fix the highlighted fields.",
+        variant: "error",
+      });
+      return false;
+    }
+    setFieldErrors({});
+    return true;
+  };
 
   const handleSave = useCallback(async () => {
     setIsSaving(true);
@@ -158,16 +193,17 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     setSubtitleEn(event.content.subtitle.en);
     setWallTitleEn(event.content.wallTitle.en);
     setStatus(event.status);
-    setBudgetCapPhp(event.budgetCapPhp);
+    setBudgetCapInput(event.budgetCapPhp > 0 ? String(event.budgetCapPhp) : "");
     setEndsDate(isoToCalendarDate(event.endsAtIso));
     setShowAmounts(event.settings.showAmounts);
     setShowGuardianField(event.settings.showGuardianField);
+    setFieldErrors({});
     setConfirmAction(null);
     toast({ message: "Unsaved event settings discarded.", variant: "info" });
   }, [event, toast]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl">
+    <div className="w-full">
       <SculptedCard>
         <SculptedCardHeader
           icon={Sliders}
@@ -193,7 +229,11 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
                 variant="cmsPrimary"
                 size="sm"
                 disabled={isSaving}
-                onClick={() => setConfirmAction("save")}
+                onClick={() => {
+                  if (validateBeforeSave()) {
+                    setConfirmAction("save");
+                  }
+                }}
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{isSaving ? "Saving…" : "Save Settings"}</span>
@@ -203,7 +243,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
         />
 
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             <FormField
               htmlFor="ev-set-status"
               label="Event Lifecycle"
@@ -222,21 +262,34 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
               htmlFor="ev-set-budget"
               label="Budget Cap (PHP)"
               tooltip="Target maximum cash prize pool for this event."
+              error={fieldErrors.budgetCapPhp ?? null}
+              errorId="ev-set-budget-err"
             >
               <Input
                 id="ev-set-budget"
-                type="number"
-                min={0}
-                step={500}
+                type="text"
+                inputMode="numeric"
                 prefixNode="₱"
-                value={budgetCapPhp || ""}
+                value={budgetCapInput}
+                hasError={Boolean(fieldErrors.budgetCapPhp)}
                 placeholder="e.g. 5000"
-                onChange={(e) => setBudgetCapPhp(Math.max(0, Number(e.target.value) || 0))}
+                onChange={(e) => {
+                  setBudgetCapInput(sanitizeIntegerInput(e.target.value, 8));
+                  if (fieldErrors.budgetCapPhp) {
+                    setFieldErrors((prev) => ({ ...prev, budgetCapPhp: "" }));
+                  }
+                }}
                 className="font-mono-tech font-bold text-[#fbcfe8]"
               />
             </FormField>
 
-            <FormField htmlFor="ev-set-end" label="Event End Date">
+            <FormField
+              htmlFor="ev-set-end"
+              label="Event End Date"
+              error={fieldErrors.endsDate ?? null}
+              errorId="ev-set-end-err"
+              className="sm:col-span-2 lg:col-span-1"
+            >
               <DatePicker
                 value={endsDate}
                 onChange={setEndsDate}
@@ -248,45 +301,93 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
           </div>
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <FormField htmlFor="ev-set-title-en" label="Headline (English)">
+            <FormField
+              htmlFor="ev-set-title-en"
+              label="Headline (English)"
+              error={fieldErrors.titleEn ?? null}
+              errorId="ev-set-title-en-err"
+            >
               <Input
                 id="ev-set-title-en"
                 type="text"
+                maxLength={80}
                 value={titleEn}
+                hasError={Boolean(fieldErrors.titleEn)}
                 placeholder="e.g. Pasko 2026 Aguinaldo Wheel"
-                onChange={(e) => setTitleEn(e.target.value)}
+                onChange={(e) => {
+                  setTitleEn(e.target.value);
+                  if (fieldErrors.titleEn) {
+                    setFieldErrors((prev) => ({ ...prev, titleEn: "" }));
+                  }
+                }}
               />
             </FormField>
 
-            <FormField htmlFor="ev-set-title-fil" label="Headline (Filipino)">
+            <FormField
+              htmlFor="ev-set-title-fil"
+              label="Headline (Filipino)"
+              error={fieldErrors.titleFil ?? null}
+              errorId="ev-set-title-fil-err"
+            >
               <Input
                 id="ev-set-title-fil"
                 type="text"
+                maxLength={80}
                 value={titleFil}
+                hasError={Boolean(fieldErrors.titleFil)}
                 placeholder="Optional Filipino headline"
-                onChange={(e) => setTitleFil(e.target.value)}
+                onChange={(e) => {
+                  setTitleFil(e.target.value);
+                  if (fieldErrors.titleFil) {
+                    setFieldErrors((prev) => ({ ...prev, titleFil: "" }));
+                  }
+                }}
               />
             </FormField>
           </div>
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <FormField htmlFor="ev-set-wall" label="Winners Board Title">
+            <FormField
+              htmlFor="ev-set-wall"
+              label="Winners Board Title"
+              error={fieldErrors.wallTitleEn ?? null}
+              errorId="ev-set-wall-err"
+            >
               <Input
                 id="ev-set-wall"
                 type="text"
+                maxLength={60}
                 value={wallTitleEn}
+                hasError={Boolean(fieldErrors.wallTitleEn)}
                 placeholder="e.g. Wall of Blessings"
-                onChange={(e) => setWallTitleEn(e.target.value)}
+                onChange={(e) => {
+                  setWallTitleEn(e.target.value);
+                  if (fieldErrors.wallTitleEn) {
+                    setFieldErrors((prev) => ({ ...prev, wallTitleEn: "" }));
+                  }
+                }}
               />
             </FormField>
 
-            <FormField htmlFor="ev-set-sub" label="Registration Subtitle">
+            <FormField
+              htmlFor="ev-set-sub"
+              label="Registration Subtitle"
+              error={fieldErrors.subtitleEn ?? null}
+              errorId="ev-set-sub-err"
+            >
               <Input
                 id="ev-set-sub"
                 type="text"
+                maxLength={180}
                 value={subtitleEn}
+                hasError={Boolean(fieldErrors.subtitleEn)}
                 placeholder="e.g. Enter your details below to spin the 3D prize wheel."
-                onChange={(e) => setSubtitleEn(e.target.value)}
+                onChange={(e) => {
+                  setSubtitleEn(e.target.value);
+                  if (fieldErrors.subtitleEn) {
+                    setFieldErrors((prev) => ({ ...prev, subtitleEn: "" }));
+                  }
+                }}
               />
             </FormField>
           </div>

@@ -65,16 +65,16 @@ export function EventWorkspacePanel({
 
   return (
     <div className="flex flex-col gap-3.5 xl:min-h-0 xl:flex-1">
-      {/* Persistent Event Breadcrumb, Switcher & Inner Module Tabs */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 backdrop-blur-xl">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="cmsPill" size="sm" onClick={onBackToDirectory}>
+      {/* Persistent Event Breadcrumb, Switcher & Inner Module Tabs (Mobile-First) */}
+      <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-2.5 backdrop-blur-xl sm:px-3.5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button variant="cmsPill" size="sm" onClick={onBackToDirectory} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5 text-[#fbcfe8]" />
             <span>All Events</span>
           </Button>
 
           {events.length > 1 ? (
-            <div className="w-48 sm:w-56">
+            <div className="min-w-[160px] flex-1 sm:max-w-[230px] sm:flex-initial">
               <DropdownSelect
                 size="sm"
                 icon={CalendarRange}
@@ -99,7 +99,7 @@ export function EventWorkspacePanel({
               />
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-1">
+            <div className="flex min-w-0 flex-1 items-center gap-2 px-1 sm:flex-initial">
               <span className="truncate text-sm font-bold text-white">
                 {event.content.title.en || "Untitled Event"}
               </span>
@@ -114,6 +114,7 @@ export function EventWorkspacePanel({
             size="sm"
             onClick={onCreateNewEvent}
             aria-label="Create new event"
+            className="shrink-0"
           >
             <Plus className="h-3.5 w-3.5 text-[#fbcfe8]" />
             <span className="hidden sm:inline">New Event</span>
@@ -125,6 +126,7 @@ export function EventWorkspacePanel({
           activeId={activeSubTab}
           onChange={onChangeSubTab}
           ariaLabel="Event workspace sections"
+          className="w-full xl:w-auto"
         />
       </div>
 

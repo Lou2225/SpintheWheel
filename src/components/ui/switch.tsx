@@ -24,18 +24,22 @@ export function Switch({
 }: SwitchProps) {
   const trackSize = size === "control" ? "h-9 w-16" : size === "sm" ? "h-5 w-9" : "h-6 w-11";
   const thumbSize = size === "control" ? "h-7 w-7" : size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4";
+  // Exact pixel symmetry accounting for the 1px track border:
+  // sm: inner 34x18, thumb 14 => 2px inset (2px vs 18px)
+  // md: inner 42x22, thumb 16 => 3px inset (3px vs 23px)
+  // control: inner 62x34, thumb 28 => 3px inset (3px vs 31px)
   const thumbTranslate =
     size === "control"
       ? checked
-        ? "translate-x-7.5"
-        : "translate-x-1"
+        ? "translate-x-[31px]"
+        : "translate-x-[3px]"
       : size === "sm"
         ? checked
-          ? "translate-x-4"
-          : "translate-x-0.5"
+          ? "translate-x-[18px]"
+          : "translate-x-[2px]"
         : checked
-          ? "translate-x-5.5"
-          : "translate-x-1";
+          ? "translate-x-[23px]"
+          : "translate-x-[3px]";
 
   return (
     <button

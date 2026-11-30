@@ -29,6 +29,11 @@ import { useStageDirector } from "@/features/spin/stage-director-context";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
 import { normalizePrizePercentages } from "@/lib/spin-math";
+import {
+  adminPrizeWedgeSchema,
+  sanitizeIntegerInput,
+  sanitizePercentInput,
+} from "@/lib/validation/admin";
 import { Banknote, Disc, Gift, Plus, RotateCcw, Save, Scale, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 
@@ -39,6 +44,8 @@ interface EventWheelPrizesTabProps {
 }
 
 type MobileSubView = "prizes" | "preview";
+type WedgeFieldErrorKey = "tierName" | "label" | "amountPhp" | "weight" | "stockRemaining";
+type WedgeErrorMap = Record<string, Partial<Record<WedgeFieldErrorKey, string>>>;
 
 const REWARD_TYPE_OPTIONS: readonly DropdownOption<PrizeRewardType>[] = [
   {
@@ -81,6 +88,8 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
   const [draftPrizes, setDraftPrizes] = useState<PrizeTierItem[]>(
     prizes.map((p) => ({ ...p, rewardType: p.rewardType ?? "cash" })),
   );
+  const [weightTextDrafts, setWeightTextDrafts] = useState<Record<string, string>>({});
+  const [wedgeErrors, setWedgeErrors] = useState<WedgeErrorMap>({});
   const [isSaving, setIsSaving] = useState(false);
 
   type ConfirmAction = "sync-wheel" | "remove-wedge" | "discard-prizes" | null;
@@ -111,13 +120,47 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
     .filter((p) => p.isActive && (p.rewardType ?? "cash") === "cash" && p.stockRemaining !== null)
     .reduce((sum, p) => sum + p.amountPhp * (p.stockRemaining ?? 0), 0);
 
-  const handlePrizeFieldChange = (index: number, patch: Partial<PrizeTierItem>) => {
+  const clearWedgeFieldError = (prizeId: string, field?: WedgeFieldErrorKey) => {
+    setWedgeErrors((prev) => {
+      const existing = prev[prizeId];
+      if (!existing) return prev;
+      if (!field) {
+        const next = { ...prev };
+        delete next[prizeId];
+        return next;
+      }
+      if (!existing[field]) return prev;
+      const updated = { ...existing };
+      delete updated[field];
+      const next = { ...prev };
+      if (Object.keys(updated).length === 0) {
+        delete next[prizeId];
+      } else {
+        next[prizeId] = updated;
+      }
+      return next;
+    });
+  };
+
+  const handlePrizeFieldChange = (
+    index: number,
+    patch: Partial<PrizeTierItem>,
+    clearedField?: WedgeFieldErrorKey,
+  ) => {
+    const targetId = draftPrizes[index]?.id;
+    if (targetId && clearedField) {
+      clearWedgeFieldError(targetId, clearedField);
+    }
     setDraftPrizes((prev) =>
       prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
     );
   };
 
   const handleRewardTypeChange = (index: number, nextType: PrizeRewardType) => {
+    const targetId = draftPrizes[index]?.id;
+    if (targetId) {
+      clearWedgeFieldError(targetId, "amountPhp");
+    }
     setDraftPrizes((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
@@ -183,6 +226,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
     if (activeIndices.length === 0) return;
 
     const normalized = normalizePrizePercentages(activeValues);
+    setWeightTextDrafts({});
     setDraftPrizes((prev) =>
       prev.map((item, idx) => {
         const pos = activeIndices.indexOf(idx);
@@ -215,9 +259,75 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
 
   const executeDiscardPrizes = useCallback(() => {
     setDraftPrizes(prizes.map((p) => ({ ...p, rewardType: p.rewardType ?? "cash" })));
+    setWeightTextDrafts({});
+    setWedgeErrors({});
     setConfirmAction(null);
     toast({ message: "Unsaved prize pool edits discarded.", variant: "info" });
   }, [prizes, toast]);
+
+  const handleRequestSyncWheel = useCallback(() => {
+    if (draftPrizes.length < 2) {
+      toast({
+        message: "Add at least 2 prize segments before syncing the wheel.",
+        variant: "warning",
+      });
+      return;
+    }
+
+    const nextErrors: WedgeErrorMap = {};
+    let firstErrorSummary: string | null = null;
+
+    for (let i = 0; i < draftPrizes.length; i++) {
+      const p = draftPrizes[i];
+      if (!p) continue;
+      const parsed = adminPrizeWedgeSchema.safeParse({
+        id: p.id,
+        rewardType: p.rewardType ?? "cash",
+        tierName: p.tierName.en,
+        label: p.label.en,
+        amountPhp: p.amountPhp,
+        weight: p.weight,
+        stockRemaining: p.stockRemaining,
+        color: p.color,
+        isActive: p.isActive,
+      });
+
+      if (!parsed.success) {
+        const fieldMap: Partial<Record<WedgeFieldErrorKey, string>> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0] as WedgeFieldErrorKey | undefined;
+          if (key && !fieldMap[key]) {
+            fieldMap[key] = issue.message;
+          }
+          if (!firstErrorSummary) {
+            firstErrorSummary = `Wedge #${i + 1}: ${issue.message}`;
+          }
+        }
+        nextErrors[p.id] = fieldMap;
+      }
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setWedgeErrors(nextErrors);
+      toast({
+        message: firstErrorSummary ?? "Please fix the highlighted prize wedge fields.",
+        variant: "error",
+      });
+      return;
+    }
+
+    const activeWeighted = draftPrizes.filter((p) => p.isActive && p.weight > 0);
+    if (activeWeighted.length === 0) {
+      toast({
+        message: "At least one active wedge must have a Win Chance greater than 0%.",
+        variant: "error",
+      });
+      return;
+    }
+
+    setWedgeErrors({});
+    setConfirmAction("sync-wheel");
+  }, [draftPrizes, toast]);
 
   const handleSavePrizePool = useCallback(async () => {
     setIsSaving(true);
@@ -226,6 +336,8 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
     setIsSaving(false);
     if (res.ok) {
       setDraftPrizes(res.data);
+      setWeightTextDrafts({});
+      setWedgeErrors({});
       await refreshPublicEventState();
       await onUpdated();
       toast("Prize pool saved and synced to the live 3D wheel!");
@@ -391,7 +503,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                     variant="cmsPrimary"
                     size="sm"
                     disabled={isSaving}
-                    onClick={() => setConfirmAction("sync-wheel")}
+                    onClick={handleRequestSyncWheel}
                   >
                     <Save className="h-3.5 w-3.5 shrink-0" />
                     <span>Sync Wheel</span>
@@ -421,14 +533,20 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                   prize.isActive && prize.weight > 0
                     ? ((prize.weight / totalWeight) * 100).toFixed(1)
                     : "0.0";
+                const rowErrors = wedgeErrors[prize.id];
+                const hasRowError = Boolean(rowErrors && Object.keys(rowErrors).length > 0);
+                const weightDisplayValue =
+                  weightTextDrafts[prize.id] ?? (prize.weight > 0 ? String(prize.weight) : "");
 
                 return (
                   <article
                     key={prize.id}
                     className={`rounded-2xl border p-3.5 transition-colors ${
-                      prize.isActive
-                        ? "border-white/15 bg-black/35 hover:border-white/28"
-                        : "border-white/8 bg-black/20 opacity-60"
+                      hasRowError
+                        ? "border-rose-400/65 bg-rose-950/20"
+                        : prize.isActive
+                          ? "border-white/15 bg-black/35 hover:border-white/28"
+                          : "border-white/8 bg-black/20 opacity-60"
                     }`}
                   >
                     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -439,7 +557,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                             checked={prize.isActive}
                             ariaLabel={`Toggle ${prize.tierName.en || "wedge"}`}
                             onChange={(checked) =>
-                              handlePrizeFieldChange(idx, { isActive: checked })
+                              handlePrizeFieldChange(idx, { isActive: checked }, "amountPhp")
                             }
                           />
 
@@ -474,12 +592,18 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                           <Input
                             inputSize="sm"
                             type="text"
+                            maxLength={40}
+                            hasError={Boolean(rowErrors?.tierName)}
                             value={prize.tierName.en}
                             aria-label="Tier name"
                             onChange={(e) =>
-                              handlePrizeFieldChange(idx, {
-                                tierName: { en: e.target.value, fil: e.target.value },
-                              })
+                              handlePrizeFieldChange(
+                                idx,
+                                {
+                                  tierName: { en: e.target.value, fil: e.target.value },
+                                },
+                                "tierName",
+                              )
                             }
                             placeholder="e.g. Gold Tier"
                             className="font-bold"
@@ -490,12 +614,18 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                           <Input
                             inputSize="sm"
                             type="text"
+                            maxLength={60}
+                            hasError={Boolean(rowErrors?.label)}
                             value={prize.label.en}
                             aria-label="Prize or object label"
                             onChange={(e) =>
-                              handlePrizeFieldChange(idx, {
-                                label: { en: e.target.value, fil: e.target.value },
-                              })
+                              handlePrizeFieldChange(
+                                idx,
+                                {
+                                  label: { en: e.target.value, fil: e.target.value },
+                                },
+                                "label",
+                              )
                             }
                             placeholder={
                               rewardType === "item"
@@ -548,6 +678,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                                 ? "Item Value"
                                 : "Outcome Rule"
                           }
+                          error={rowErrors?.amountPhp ?? null}
                         >
                           {rewardType === "try_again" ? (
                             <div className="flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 font-mono-tech text-xs font-bold text-amber-300">
@@ -562,18 +693,24 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                           ) : (
                             <Input
                               inputSize="sm"
-                              type="number"
-                              min={0}
-                              step={50}
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={7}
+                              hasError={Boolean(rowErrors?.amountPhp)}
                               prefixNode="₱"
-                              value={prize.amountPhp || ""}
+                              value={prize.amountPhp > 0 ? String(prize.amountPhp) : ""}
                               placeholder="e.g. 250"
                               aria-label="Peso amount"
-                              onChange={(e) =>
-                                handlePrizeFieldChange(idx, {
-                                  amountPhp: Math.max(0, Number(e.target.value) || 0),
-                                })
-                              }
+                              onChange={(e) => {
+                                const digits = sanitizeIntegerInput(e.target.value, 7);
+                                handlePrizeFieldChange(
+                                  idx,
+                                  {
+                                    amountPhp: Math.min(1_000_000, digits ? Number(digits) : 0),
+                                  },
+                                  "amountPhp",
+                                );
+                              }}
                               className="font-mono-tech font-bold text-[#fbcfe8]"
                             />
                           )}
@@ -584,22 +721,47 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                         <FormField
                           label="Win Chance"
                           tooltip="Percentage chance of landing on this wedge. Use Balance 100% to normalize."
+                          error={rowErrors?.weight ?? null}
                         >
                           <Input
                             inputSize="sm"
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="any"
+                            type="text"
+                            inputMode="decimal"
+                            maxLength={6}
+                            hasError={Boolean(rowErrors?.weight)}
                             suffixNode="%"
-                            value={prize.weight || ""}
+                            value={weightDisplayValue}
                             placeholder="e.g. 25"
                             aria-label="Win chance percentage"
-                            onChange={(e) =>
-                              handlePrizeFieldChange(idx, {
-                                weight: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                              })
-                            }
+                            onChange={(e) => {
+                              const cleaned = sanitizePercentInput(e.target.value);
+                              const numericVal = Number(cleaned);
+                              const clampedStr =
+                                cleaned && Number.isFinite(numericVal) && numericVal > 100
+                                  ? "100"
+                                  : cleaned;
+                              setWeightTextDrafts((prev) => ({
+                                ...prev,
+                                [prize.id]: clampedStr,
+                              }));
+                              handlePrizeFieldChange(
+                                idx,
+                                {
+                                  weight:
+                                    clampedStr && Number.isFinite(Number(clampedStr))
+                                      ? Math.min(100, Math.max(0, Number(clampedStr)))
+                                      : 0,
+                                },
+                                "weight",
+                              );
+                            }}
+                            onBlur={() => {
+                              setWeightTextDrafts((prev) => {
+                                const next = { ...prev };
+                                delete next[prize.id];
+                                return next;
+                              });
+                            }}
                             className="font-mono-tech font-bold text-white"
                           />
                         </FormField>
@@ -607,27 +769,38 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                         <FormField
                           label="Stock Limit"
                           tooltip="Max winners for this wedge. Leave blank for unlimited (∞)."
+                          error={rowErrors?.stockRemaining ?? null}
                         >
                           <Input
                             inputSize="sm"
-                            type="number"
-                            min={0}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            hasError={Boolean(rowErrors?.stockRemaining)}
                             placeholder="∞"
                             value={prize.stockRemaining ?? ""}
                             aria-label="Remaining stock limit"
                             onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              if (raw === "") {
-                                handlePrizeFieldChange(idx, {
-                                  stockTotal: null,
-                                  stockRemaining: null,
-                                });
+                              const digits = sanitizeIntegerInput(e.target.value, 6);
+                              if (digits === "") {
+                                handlePrizeFieldChange(
+                                  idx,
+                                  {
+                                    stockTotal: null,
+                                    stockRemaining: null,
+                                  },
+                                  "stockRemaining",
+                                );
                               } else {
-                                const parsed = Math.max(0, Math.floor(Number(raw)));
-                                handlePrizeFieldChange(idx, {
-                                  stockTotal: Math.max(parsed, prize.stockTotal ?? parsed),
-                                  stockRemaining: parsed,
-                                });
+                                const parsed = Math.min(100_000, Math.max(0, Number(digits)));
+                                handlePrizeFieldChange(
+                                  idx,
+                                  {
+                                    stockTotal: Math.max(parsed, prize.stockTotal ?? parsed),
+                                    stockRemaining: parsed,
+                                  },
+                                  "stockRemaining",
+                                );
                               }
                             }}
                             className="font-mono-tech font-bold text-emerald-300"
@@ -635,6 +808,12 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                         </FormField>
                       </div>
                     </div>
+
+                    {(rowErrors?.tierName || rowErrors?.label) && (
+                      <p role="alert" className="mt-2 text-[11px] font-semibold text-rose-300">
+                        {rowErrors.tierName ?? rowErrors.label}
+                      </p>
+                    )}
                   </article>
                 );
               })}

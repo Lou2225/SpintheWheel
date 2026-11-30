@@ -530,7 +530,7 @@ export function AnalyticsPanel({
           </div>
 
           {/* Bottom 4 Reusable Action Buttons: CSV, JSON, BRIEF, CLEAR */}
-          <div className="mt-4 grid grid-cols-4 gap-2">
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Button variant="cmsPrimary" size="md" fullWidth onClick={handleExportCsv}>
               <Download className="h-3.5 w-3.5 shrink-0" />
               <span>CSV</span>

@@ -10,6 +10,7 @@ import { SwitchRow } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { createAdminEventAction } from "@/features/admin/actions";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
+import { adminEventFormSchema, sanitizeIntegerInput } from "@/lib/validation/admin";
 import { Plus } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
@@ -88,14 +89,23 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (titleEn.trim().length < 2) {
-      setErrorMsg("Please enter an event title (at least 2 characters).");
+    const budgetCapPhp = budgetCapInput ? Number.parseInt(budgetCapInput, 10) || 0 : 0;
+    const parsed = adminEventFormSchema.safeParse({
+      status,
+      budgetCapPhp,
+      titleEn,
+      titleFil,
+      wallTitleEn,
+      subtitleEn,
+      endsDate,
+    });
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message ?? "Please check the event details.");
       return;
     }
 
     setErrorMsg(null);
     setIsCreating(true);
-    const budgetCapPhp = Math.max(0, Math.round(Number(budgetCapInput) || 0));
     const endsAtIso = endsDate ? new Date(`${endsDate}T23:59:59+08:00`).toISOString() : "";
 
     const res = await createAdminEventAction({
@@ -209,12 +219,11 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
           >
             <Input
               id="new-event-budget"
-              type="number"
-              min={0}
-              step={500}
+              type="text"
+              inputMode="numeric"
               prefixNode="₱"
               value={budgetCapInput}
-              onChange={(e) => setBudgetCapInput(e.target.value)}
+              onChange={(e) => setBudgetCapInput(sanitizeIntegerInput(e.target.value, 8))}
               placeholder="e.g. 5000"
               className="font-mono-tech font-bold text-[#fbcfe8]"
             />

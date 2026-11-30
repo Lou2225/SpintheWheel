@@ -31,10 +31,13 @@ interface SelectMenuCoords {
   bottom?: number;
   left: number;
   minWidth: number;
+  maxWidth: number;
+  maxHeight: number;
   surfaceBg: string;
 }
 
 const MAX_DROPDOWN_WIDTH = 290;
+const DROPDOWN_VIEWPORT_MARGIN = 12;
 
 /**
  * Reusable Frosted Glass Dropdown Select component (`DropdownSelect`) with portal-mounted
@@ -65,24 +68,39 @@ export function DropdownSelect<T extends string = string>({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const estHeight = Math.min(280, options.length * 46 + 16);
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openAbove = spaceBelow < estHeight + 16 && rect.top > estHeight + 16;
-    const minWidth = Math.max(rect.width, 190);
-    const maxLeft = Math.max(
-      12,
-      window.innerWidth - Math.min(MAX_DROPDOWN_WIDTH, Math.max(minWidth, 240)) - 12,
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const measuredH = menuRef.current?.getBoundingClientRect().height ?? 0;
+    const estHeight = measuredH > 40 ? measuredH : Math.min(300, options.length * 48 + 18);
+    const spaceBelow = vh - rect.bottom - DROPDOWN_VIEWPORT_MARGIN;
+    const spaceAbove = rect.top - DROPDOWN_VIEWPORT_MARGIN;
+
+    // Smart vertical flip: open toward whichever direction fits best, with dynamic maxHeight
+    const openAbove = spaceBelow < estHeight + 8 && spaceAbove > spaceBelow;
+    const availableSpace = Math.max(140, (openAbove ? spaceAbove : spaceBelow) - 8);
+    const maxHeight = Math.min(320, availableSpace);
+
+    const maxWidth = Math.min(MAX_DROPDOWN_WIDTH, Math.max(180, vw - DROPDOWN_VIEWPORT_MARGIN * 2));
+    const minWidth = Math.min(Math.max(rect.width, 190), maxWidth);
+    const effectiveWidth = Math.min(
+      maxWidth,
+      Math.max(minWidth, menuRef.current?.offsetWidth ?? minWidth),
     );
-    const left = Math.min(Math.max(12, rect.left), maxLeft);
+    const left = Math.min(
+      Math.max(DROPDOWN_VIEWPORT_MARGIN, rect.left),
+      Math.max(DROPDOWN_VIEWPORT_MARGIN, vw - effectiveWidth - DROPDOWN_VIEWPORT_MARGIN),
+    );
     const surfaceBg =
       getComputedStyle(trigger).getPropertyValue("--cms-popover-bg").trim() ||
       "rgba(4, 30, 25, 0.96)";
 
     setCoords({
-      top: openAbove ? undefined : rect.bottom + 6,
-      bottom: openAbove ? window.innerHeight - rect.top + 6 : undefined,
+      top: openAbove ? undefined : Math.max(DROPDOWN_VIEWPORT_MARGIN, rect.bottom + 6),
+      bottom: openAbove ? Math.max(DROPDOWN_VIEWPORT_MARGIN, vh - rect.top + 6) : undefined,
       left,
       minWidth,
+      maxWidth,
+      maxHeight,
       surfaceBg,
     });
   }, [options.length]);
@@ -90,6 +108,7 @@ export function DropdownSelect<T extends string = string>({
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
+    const rafId = window.requestAnimationFrame(() => updatePosition());
 
     const handleOutsideClick = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -115,6 +134,7 @@ export function DropdownSelect<T extends string = string>({
     window.addEventListener("resize", handleReposition);
     window.addEventListener("scroll", handleReposition, true);
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener("mousedown", handleOutsideClick);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", handleReposition);
@@ -137,9 +157,10 @@ export function DropdownSelect<T extends string = string>({
             bottom: coords.bottom,
             left: coords.left,
             minWidth: coords.minWidth,
-            maxWidth: MAX_DROPDOWN_WIDTH,
+            maxWidth: coords.maxWidth,
+            maxHeight: coords.maxHeight,
           }}
-          className="fixed z-50 w-max overflow-hidden rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
+          className="fixed z-[85] w-max overflow-y-auto rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;
@@ -252,8 +273,9 @@ export function DropdownMenu({
   const [coords, setCoords] = useState<{
     top?: number;
     bottom?: number;
-    left?: number;
-    right?: number;
+    left: number;
+    maxWidth: number;
+    maxHeight: number;
     surfaceBg: string;
   } | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -263,18 +285,35 @@ export function DropdownMenu({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const estHeight = Math.min(320, items.length * 40 + (header ? 60 : 16));
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openAbove = spaceBelow < estHeight + 16 && rect.top > estHeight + 16;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const measuredH = menuRef.current?.getBoundingClientRect().height ?? 0;
+    const estHeight =
+      measuredH > 40 ? measuredH : Math.min(340, items.length * 40 + (header ? 60 : 16));
+    const spaceBelow = vh - rect.bottom - DROPDOWN_VIEWPORT_MARGIN;
+    const spaceAbove = rect.top - DROPDOWN_VIEWPORT_MARGIN;
+
+    const openAbove = spaceBelow < estHeight + 8 && spaceAbove > spaceBelow;
+    const maxHeight = Math.min(340, Math.max(150, (openAbove ? spaceAbove : spaceBelow) - 8));
+
+    const maxWidth = Math.max(180, vw - DROPDOWN_VIEWPORT_MARGIN * 2);
+    const estWidth = Math.min(maxWidth, menuRef.current?.offsetWidth || 224);
+    const rawLeft = align === "right" ? rect.right - estWidth : rect.left;
+    const left = Math.min(
+      Math.max(DROPDOWN_VIEWPORT_MARGIN, rawLeft),
+      Math.max(DROPDOWN_VIEWPORT_MARGIN, vw - estWidth - DROPDOWN_VIEWPORT_MARGIN),
+    );
+
     const surfaceBg =
       getComputedStyle(trigger).getPropertyValue("--cms-popover-bg").trim() ||
       "rgba(4, 30, 25, 0.96)";
 
     setCoords({
-      top: openAbove ? undefined : rect.bottom + 8,
-      bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
-      left: align === "left" ? Math.max(12, rect.left) : undefined,
-      right: align === "right" ? Math.max(12, window.innerWidth - rect.right) : undefined,
+      top: openAbove ? undefined : Math.max(DROPDOWN_VIEWPORT_MARGIN, rect.bottom + 8),
+      bottom: openAbove ? Math.max(DROPDOWN_VIEWPORT_MARGIN, vh - rect.top + 8) : undefined,
+      left,
+      maxWidth,
+      maxHeight,
       surfaceBg,
     });
   }, [align, header, items.length]);
@@ -282,6 +321,7 @@ export function DropdownMenu({
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
+    const rafId = window.requestAnimationFrame(() => updatePosition());
 
     const handleOutside = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -307,6 +347,7 @@ export function DropdownMenu({
     window.addEventListener("resize", handleReposition);
     window.addEventListener("scroll", handleReposition, true);
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener("mousedown", handleOutside);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", handleReposition);
@@ -329,9 +370,10 @@ export function DropdownMenu({
             top: coords.top,
             bottom: coords.bottom,
             left: coords.left,
-            right: coords.right,
+            maxWidth: coords.maxWidth,
+            maxHeight: coords.maxHeight,
           }}
-          className={`fixed z-50 ${menuWidthClass} overflow-hidden rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl`}
+          className={`fixed z-[85] ${menuWidthClass} overflow-y-auto rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl`}
         >
           {header && <div className="mb-1 border-b border-white/10 px-3 py-2">{header}</div>}
 

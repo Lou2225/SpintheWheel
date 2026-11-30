@@ -14,6 +14,7 @@ import {
   generateInviteCode,
   normalizeInviteCode,
 } from "@/lib/security/invite-code";
+import { adminCreateInviteSchema, sanitizeInviteCodeInput } from "@/lib/validation/admin";
 import { KeyRound, Link2, Plus, Shuffle, User } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
@@ -100,11 +101,16 @@ export function GenerateInviteModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const normalized = normalizeInviteCode(codeDraft);
-    if (normalized.length < 6 || normalized.length > 12 || !/^[A-Z0-9]+$/.test(normalized)) {
-      setCodeError("Invite code must be 6–12 letters or numbers.");
+    const parsed = adminCreateInviteSchema.safeParse({
+      nicknameHint,
+      customCode: codeDraft,
+      expiresDate,
+    });
+    if (!parsed.success) {
+      setCodeError(parsed.error.issues[0]?.message ?? "Please check the invite details.");
       return;
     }
+    const normalized = normalizeInviteCode(codeDraft);
 
     setCodeError(null);
     setIsCreating(true);
@@ -168,6 +174,7 @@ export function GenerateInviteModal({
           <Input
             id="modal-invite-recipient"
             type="text"
+            maxLength={50}
             icon={User}
             value={nicknameHint}
             onChange={(e) => setNicknameHint(e.target.value)}
@@ -186,11 +193,12 @@ export function GenerateInviteModal({
             <Input
               id="modal-invite-code"
               type="text"
+              maxLength={13}
               icon={KeyRound}
               value={codeDraft}
               hasError={Boolean(codeError)}
               onChange={(e) => {
-                setCodeDraft(e.target.value.toUpperCase());
+                setCodeDraft(sanitizeInviteCodeInput(e.target.value));
                 if (codeError) setCodeError(null);
               }}
               placeholder="XXXXX-XXXXX"

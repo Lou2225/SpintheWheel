@@ -33,7 +33,7 @@ export function SegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={[
-        "inline-flex flex-wrap items-center gap-1 rounded-full border border-white/15 bg-black/35 p-1",
+        "inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-white/15 bg-black/35 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         className,
       ]
         .filter(Boolean)
@@ -52,7 +52,7 @@ export function SegmentedTabs<T extends string = string>({
               playUiTap();
               onChange(item.id);
             }}
-            className={`font-nav-manrope inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-bold tracking-wide transition-all duration-150 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none ${
+            className={`font-nav-manrope inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-bold tracking-wide transition-all duration-150 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none sm:px-3.5 ${
               isActive
                 ? "bg-[#fbcfe8] text-[#011d17] shadow-xs"
                 : "text-white/75 hover:bg-white/10 hover:text-white"

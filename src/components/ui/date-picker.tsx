@@ -41,9 +41,10 @@ interface CalendarCell {
 }
 
 interface PopoverCoords {
-  top?: number;
-  bottom?: number;
+  top: number;
   left: number;
+  width: number;
+  maxHeight: number;
   surfaceBg: string;
 }
 
@@ -64,7 +65,8 @@ const MONTH_NAMES = [
 ] as const;
 
 const POPOVER_WIDTH = 286;
-const POPOVER_EST_HEIGHT = 336;
+const POPOVER_EST_HEIGHT = 396;
+const VIEWPORT_MARGIN = 12;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -199,17 +201,42 @@ export function DatePicker({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openAbove = spaceBelow < POPOVER_EST_HEIGHT + 16 && rect.top > POPOVER_EST_HEIGHT + 16;
-    const left = clamp(rect.left, 12, Math.max(12, window.innerWidth - POPOVER_WIDTH - 12));
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(POPOVER_WIDTH, Math.max(240, vw - VIEWPORT_MARGIN * 2));
+    const measuredH = popoverRef.current?.getBoundingClientRect().height ?? 0;
+    const popH = measuredH > 100 ? measuredH : POPOVER_EST_HEIGHT;
+
+    const spaceBelow = vh - rect.bottom - VIEWPORT_MARGIN;
+    const spaceAbove = rect.top - VIEWPORT_MARGIN;
+
+    // Smart vertical placement: open below if it fits, else flip above if it fits,
+    // else clamp cleanly inside the viewport so it NEVER clips off top or bottom!
+    let top: number;
+    if (spaceBelow >= popH + 8) {
+      top = rect.bottom + 8;
+    } else if (spaceAbove >= popH + 8) {
+      top = rect.top - popH - 8;
+    } else if (spaceAbove > spaceBelow) {
+      top = Math.max(VIEWPORT_MARGIN, rect.top - popH - 8);
+    } else {
+      top = Math.max(VIEWPORT_MARGIN, Math.min(vh - popH - VIEWPORT_MARGIN, rect.bottom + 8));
+    }
+
+    const left = clamp(
+      rect.left,
+      VIEWPORT_MARGIN,
+      Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN),
+    );
     const surfaceBg =
       getComputedStyle(trigger).getPropertyValue("--cms-popover-bg").trim() ||
       "rgba(4, 30, 25, 0.96)";
 
     setCoords({
-      top: openAbove ? undefined : rect.bottom + 8,
-      bottom: openAbove ? window.innerHeight - rect.top + 8 : undefined,
+      top,
       left,
+      width,
+      maxHeight: Math.max(220, vh - VIEWPORT_MARGIN * 2),
       surfaceBg,
     });
   }, []);
@@ -217,6 +244,7 @@ export function DatePicker({
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
+    const rafId = window.requestAnimationFrame(() => updatePosition());
 
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -242,6 +270,7 @@ export function DatePicker({
     window.addEventListener("resize", handleReposition);
     window.addEventListener("scroll", handleReposition, true);
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener("mousedown", handleOutside);
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("resize", handleReposition);
@@ -333,12 +362,12 @@ export function DatePicker({
             style={{
               position: "fixed",
               top: coords.top,
-              bottom: coords.bottom,
               left: coords.left,
-              width: POPOVER_WIDTH,
+              width: coords.width,
+              maxHeight: coords.maxHeight,
               backgroundColor: coords.surfaceBg,
             }}
-            className="z-[90] m-0 rounded-2xl border border-white/20 p-3.5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
+            className="z-[90] m-0 overflow-y-auto rounded-2xl border border-white/20 p-3.5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
           >
             {/* Month / Year Navigation */}
             <div className="mb-2.5 flex items-center justify-between gap-1">

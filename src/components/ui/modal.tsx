@@ -78,7 +78,7 @@ export function Modal({
             exit={{ scale: 0.92, opacity: 0, y: 12 }}
             transition={{ type: "spring", stiffness: 280, damping: 24 }}
             style={{ backgroundColor: "var(--cms-popover-bg)" }}
-            className={`relative m-0 w-full ${maxWidthClass} overflow-hidden rounded-[28px] border border-white/22 p-5 text-left text-white shadow-[0_25px_80px_rgba(0,0,0,0.8)] backdrop-blur-2xl sm:p-6`}
+            className={`relative m-0 flex max-h-[90dvh] w-full flex-col ${maxWidthClass} overflow-hidden rounded-[24px] border border-white/22 p-4 text-left text-white shadow-[0_25px_80px_rgba(0,0,0,0.8)] backdrop-blur-2xl sm:rounded-[28px] sm:p-6`}
           >
             {/* Optional Dynamic Top Glow Halo */}
             {glowColorHex && (
@@ -120,11 +120,13 @@ export function Modal({
             </div>
 
             {/* Modal Body */}
-            <div className="relative z-10 mt-4">{children}</div>
+            <div className="relative z-10 mt-4 min-h-0 flex-1 overflow-y-auto pr-0.5">
+              {children}
+            </div>
 
             {/* Optional Modal Footer */}
             {footer && (
-              <div className="relative z-10 mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-white/10 pt-4">
+              <div className="relative z-10 mt-4 flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-white/10 pt-3.5 sm:mt-5 sm:pt-4">
                 {footer}
               </div>
             )}

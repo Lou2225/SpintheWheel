@@ -36,6 +36,12 @@ import {
   repoUpdateAdminParticipantPayout,
 } from "@/lib/supabase/repository";
 import { createSupabaseServerClient, createSupabaseServiceClient } from "@/lib/supabase/server";
+import {
+  adminCreateInviteSchema,
+  adminEventFormSchema,
+  adminPayoutRefSchema,
+  adminPrizeWedgeSchema,
+} from "@/lib/validation/admin";
 import { personNameSchema } from "@/lib/validation/entry";
 import { z } from "zod";
 
@@ -276,12 +282,20 @@ export async function createAdminEventAction(
     return auth;
   }
 
-  const titleEn = payload.content?.title?.en?.trim() ?? "";
-  if (titleEn.length < 2) {
-    return { ok: false, error: "Please enter an event title (at least 2 characters)." };
-  }
-  if (payload.budgetCapPhp !== undefined && payload.budgetCapPhp < 0) {
-    return { ok: false, error: "Budget cap must be a non-negative peso amount." };
+  const parsed = adminEventFormSchema.safeParse({
+    status: payload.status ?? "draft",
+    budgetCapPhp: Math.round(Number(payload.budgetCapPhp ?? 0)),
+    titleEn: payload.content?.title?.en ?? "",
+    titleFil: payload.content?.title?.fil ?? "",
+    wallTitleEn: payload.content?.wallTitle?.en ?? "",
+    subtitleEn: payload.content?.subtitle?.en ?? "",
+    endsDate: "",
+  });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Please check the event details.",
+    };
   }
 
   try {
@@ -301,8 +315,22 @@ export async function updateAdminEventConfigAction(
     return auth;
   }
 
-  if (payload.budgetCapPhp !== undefined && payload.budgetCapPhp < 0) {
-    return { ok: false, error: "Budget cap must be a non-negative peso amount." };
+  if (payload.content?.title?.en !== undefined || payload.budgetCapPhp !== undefined) {
+    const parsed = adminEventFormSchema.safeParse({
+      status: payload.status ?? "draft",
+      budgetCapPhp: Math.round(Number(payload.budgetCapPhp ?? 0)),
+      titleEn: payload.content?.title?.en ?? "Untitled Event",
+      titleFil: payload.content?.title?.fil ?? "",
+      wallTitleEn: payload.content?.wallTitle?.en ?? "",
+      subtitleEn: payload.content?.subtitle?.en ?? "",
+      endsDate: "",
+    });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? "Please check the event configuration.",
+      };
+    }
   }
   const updated = await repoUpdateAdminEventConfig(payload, auth.actorId, eventId);
   return { ok: true, data: updated };
@@ -315,6 +343,28 @@ export async function saveAdminPrizePoolAction(
   const auth = await requireAdminSession();
   if (!auth.ok) {
     return auth;
+  }
+
+  for (let i = 0; i < prizes.length; i++) {
+    const item = prizes[i];
+    if (!item) continue;
+    const check = adminPrizeWedgeSchema.safeParse({
+      id: item.id,
+      rewardType: item.rewardType ?? "cash",
+      tierName: item.tierName.en,
+      label: item.label.en,
+      amountPhp: Math.round(Number(item.amountPhp) || 0),
+      weight: Number(item.weight) || 0,
+      stockRemaining: item.stockRemaining,
+      color: item.color,
+      isActive: item.isActive,
+    });
+    if (!check.success) {
+      return {
+        ok: false,
+        error: `Wedge #${i + 1}: ${check.error.issues[0]?.message ?? "Invalid wedge configuration."}`,
+      };
+    }
   }
 
   const active = prizes.filter((p) => p.isActive);
@@ -346,14 +396,16 @@ export async function createAdminInviteAction(payload: {
     return auth;
   }
 
-  if (payload.customCode?.trim()) {
-    const clean = payload.customCode
-      .trim()
-      .toUpperCase()
-      .replace(/[\s\-]/g, "");
-    if (clean.length < 6 || clean.length > 12 || !/^[A-Z0-9]+$/.test(clean)) {
-      return { ok: false, error: "Custom invite code must be 6–12 letters or numbers." };
-    }
+  const parsed = adminCreateInviteSchema.safeParse({
+    nicknameHint: payload.nicknameHint,
+    customCode: payload.customCode,
+    expiresDate: "",
+  });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid invite details.",
+    };
   }
 
   try {
@@ -449,6 +501,16 @@ export async function updateAdminParticipantPayoutAction(payload: {
   const auth = await requireAdminSession();
   if (!auth.ok) {
     return auth;
+  }
+
+  if (payload.payoutRef !== undefined) {
+    const refParsed = adminPayoutRefSchema.safeParse(payload.payoutRef);
+    if (!refParsed.success) {
+      return {
+        ok: false,
+        error: refParsed.error.issues[0]?.message ?? "Invalid payout reference format.",
+      };
+    }
   }
 
   const updated = await repoUpdateAdminParticipantPayout(payload, auth.actorId);

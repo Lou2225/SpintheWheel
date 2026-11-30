@@ -18,6 +18,7 @@ import {
 import type { AdminParticipantRecord, PayoutStatus } from "@/features/spin/server-store";
 import { formatPesos } from "@/lib/format";
 import { formatGcash, isValidGcash } from "@/lib/gcash";
+import { adminPayoutRefSchema } from "@/lib/validation/admin";
 import { personNameSchema } from "@/lib/validation/entry";
 import {
   ArrowUpDown,
@@ -74,6 +75,7 @@ export function ParticipantsPayoutPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | PayoutStatus>("all");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [refInputs, setRefInputs] = useState<Record<string, string>>({});
+  const [refErrors, setRefErrors] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [editingRecord, setEditingRecord] = useState<AdminParticipantRecord | null>(null);
@@ -149,6 +151,31 @@ export function ParticipantsPayoutPanel({
     } catch {
       toast({ message: "Unable to access clipboard.", variant: "error" });
     }
+  };
+
+  const requestPayoutStatusChange = (part: AdminParticipantRecord, nextStatus: PayoutStatus) => {
+    const rawRef = refInputs[part.spinId] ?? part.payoutRef;
+    const parsedRef = adminPayoutRefSchema.safeParse(rawRef);
+    if (!parsedRef.success) {
+      const msg = parsedRef.error.issues[0]?.message ?? "Invalid reference format.";
+      setRefErrors((prev) => ({ ...prev, [part.spinId]: msg }));
+      toast({ message: msg, variant: "error" });
+      return;
+    }
+    setRefErrors((prev) => {
+      if (!prev[part.spinId]) return prev;
+      const next = { ...prev };
+      delete next[part.spinId];
+      return next;
+    });
+    const rType = part.rewardType ?? "cash";
+    setConfirmPayoutAction({
+      spinId: part.spinId,
+      displayName: part.displayName,
+      rewardSummary: rType === "cash" ? formatPesos(part.amountPhp) : part.prizeLabel.en,
+      payoutRef: parsedRef.data,
+      nextStatus,
+    });
   };
 
   const executeMarkStatus = useCallback(async () => {
@@ -275,16 +302,18 @@ export function ParticipantsPayoutPanel({
     <div className="space-y-4">
       {/* Top Filter, Search & Sort Control Bar */}
       <SculptedCard padding="sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedTabs
-            items={statusTabs}
-            activeId={statusFilter}
-            onChange={setStatusFilter}
-            ariaLabel="Filter participants by payout status"
-          />
+        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+          <div className="min-w-0 max-w-full">
+            <SegmentedTabs
+              items={statusTabs}
+              activeId={statusFilter}
+              onChange={setStatusFilter}
+              ariaLabel="Filter participants by payout status"
+            />
+          </div>
 
-          <div className="flex min-w-[240px] flex-1 flex-wrap items-center justify-end gap-2.5">
-            <div className="min-w-[200px] flex-1 sm:max-w-xs">
+          <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center lg:w-auto lg:justify-end">
+            <div className="min-w-0 flex-1 sm:min-w-[180px] sm:max-w-xs">
               <Input
                 type="search"
                 shape="pill"
@@ -310,6 +339,7 @@ export function ParticipantsPayoutPanel({
             <Button
               variant="cmsPill"
               size="sm"
+              className="w-full sm:w-auto"
               disabled={filtered.length === 0}
               onClick={handleExportCsv}
             >
@@ -321,176 +351,181 @@ export function ParticipantsPayoutPanel({
       </SculptedCard>
 
       {/* Responsive 1-col on mobile/laptop, 2-col on full-width ultrawide */}
-      <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
-        {filtered.map((part) => {
-          const rType = part.rewardType ?? "cash";
-          const badgeVariant =
-            part.payoutStatus === "sent"
-              ? "success"
-              : part.payoutStatus === "pending"
-                ? "warning"
-                : "danger";
+      {filtered.length === 0 ? (
+        <SculptedCard padding="lg">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/20 px-6 py-12 text-center">
+            <IconBadge icon={UserCheck} variant="gold" size="lg" className="mb-3" />
+            <p className="text-sm font-bold text-white">
+              {participants.length === 0
+                ? "No winner payouts recorded yet"
+                : "No participants match this filter"}
+            </p>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-white/60">
+              {participants.length === 0
+                ? "Completed spins for this event will appear here with full GCash numbers and fulfillment tracking."
+                : "Try switching payout status tabs or clearing your search filter."}
+            </p>
+          </div>
+        </SculptedCard>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
+          {filtered.map((part) => {
+            const rType = part.rewardType ?? "cash";
+            const badgeVariant =
+              part.payoutStatus === "sent"
+                ? "success"
+                : part.payoutStatus === "pending"
+                  ? "warning"
+                  : "danger";
 
-          return (
-            <SculptedCard key={part.spinId} padding="md">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                {/* Participant Identity + Full Unmasked GCash (Admin-Only) */}
-                <div className="flex min-w-0 items-start gap-3">
-                  <IconBadge
-                    icon={rType === "item" ? Gift : UserCheck}
-                    variant={
-                      part.payoutStatus === "sent"
-                        ? "emerald"
-                        : part.payoutStatus === "pending"
-                          ? "amber"
-                          : "rose"
-                    }
-                    size="md"
-                  />
+            return (
+              <SculptedCard key={part.spinId} padding="md">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  {/* Participant Identity + Full Unmasked GCash (Admin-Only) */}
+                  <div className="flex min-w-0 items-start gap-3">
+                    <IconBadge
+                      icon={rType === "item" ? Gift : UserCheck}
+                      variant={
+                        part.payoutStatus === "sent"
+                          ? "emerald"
+                          : part.payoutStatus === "pending"
+                            ? "amber"
+                            : "rose"
+                      }
+                      size="md"
+                    />
 
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-extrabold text-white">{part.displayName}</h3>
-                      <StatusBadge variant="neutral">{part.inviteCode}</StatusBadge>
-                      <StatusBadge variant={badgeVariant} dot>
-                        {part.payoutStatus}
-                      </StatusBadge>
-                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-extrabold text-white">{part.displayName}</h3>
+                        <StatusBadge variant="neutral">{part.inviteCode}</StatusBadge>
+                        <StatusBadge variant={badgeVariant} dot>
+                          {part.payoutStatus}
+                        </StatusBadge>
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs">
-                      <span className="font-mono-tech font-bold text-[#fbcfe8]">
-                        GCash: {formatGcash(part.gcashNumberFull)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyFullGcash(part.spinId, part.gcashNumberFull)}
-                        className="inline-flex cursor-pointer items-center gap-1 font-mono-tech text-[11px] font-bold text-white/75 hover:text-[#fbcfe8]"
-                      >
-                        {copiedId === part.spinId ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-400" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" />
-                            <span>Copy</span>
-                          </>
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-mono-tech font-bold text-[#fbcfe8]">
+                          GCash: {formatGcash(part.gcashNumberFull)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyFullGcash(part.spinId, part.gcashNumberFull)}
+                          className="inline-flex cursor-pointer items-center gap-1 font-mono-tech text-[11px] font-bold text-white/75 hover:text-[#fbcfe8]"
+                        >
+                          {copiedId === part.spinId ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                        {part.guardianName && (
+                          <span className="text-white/60">Guardian: {part.guardianName}</span>
                         )}
-                      </button>
-                      {part.guardianName && (
-                        <span className="text-white/60">Guardian: {part.guardianName}</span>
-                      )}
+                      </div>
                     </div>
+                  </div>
+
+                  {/* Won Prize Badge (Cash vs Object vs No Prize) */}
+                  <div className="text-right">
+                    <p className="font-display-condensed text-2xl font-bold text-white sm:text-3xl">
+                      {rType === "cash"
+                        ? formatPesos(part.amountPhp)
+                        : rType === "item"
+                          ? part.prizeLabel.en
+                          : part.prizeLabel.en}
+                    </p>
+                    <p className="font-mono-tech text-[11px] font-bold text-[#fbcfe8] uppercase">
+                      {part.prizeTierName.en}
+                    </p>
                   </div>
                 </div>
 
-                {/* Won Prize Badge (Cash vs Object vs No Prize) */}
-                <div className="text-right">
-                  <p className="font-display-condensed text-2xl font-bold text-white sm:text-3xl">
-                    {rType === "cash"
-                      ? formatPesos(part.amountPhp)
-                      : rType === "item"
-                        ? part.prizeLabel.en
-                        : part.prizeLabel.en}
-                  </p>
-                  <p className="font-mono-tech text-[11px] font-bold text-[#fbcfe8] uppercase">
-                    {part.prizeTierName.en}
-                  </p>
-                </div>
-              </div>
-
-              {/* Bottom Payout Action Bar */}
-              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/12 pt-3">
-                <div className="min-w-[180px] flex-1 sm:max-w-xs">
-                  <Input
-                    inputSize="sm"
-                    type="text"
-                    value={refInputs[part.spinId] ?? part.payoutRef}
-                    onChange={(e) =>
-                      setRefInputs((prev) => ({ ...prev, [part.spinId]: e.target.value }))
-                    }
-                    placeholder={
-                      rType === "item"
-                        ? "Delivery / Claim Note"
-                        : "GCash Ref No. (e.g. GC-904812731)"
-                    }
-                    aria-label="Fulfillment reference note"
-                    className="font-mono-tech"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button variant="cmsPill" size="sm" onClick={() => openEditModal(part)}>
-                    <Edit3 className="h-3.5 w-3.5 text-[#fbcfe8]" />
-                    <span>Edit</span>
-                  </Button>
-
-                  {part.payoutStatus !== "sent" && (
-                    <Button
-                      variant="cmsPrimary"
-                      size="sm"
-                      onClick={() =>
-                        setConfirmPayoutAction({
-                          spinId: part.spinId,
-                          displayName: part.displayName,
-                          rewardSummary:
-                            rType === "cash" ? formatPesos(part.amountPhp) : part.prizeLabel.en,
-                          payoutRef: refInputs[part.spinId] ?? part.payoutRef,
-                          nextStatus: "sent",
-                        })
+                {/* Bottom Payout Action Bar */}
+                <div className="mt-3.5 flex flex-col gap-2.5 border-t border-white/12 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1 sm:min-w-[180px] sm:max-w-xs">
+                    <Input
+                      inputSize="sm"
+                      type="text"
+                      maxLength={48}
+                      hasError={Boolean(refErrors[part.spinId])}
+                      value={refInputs[part.spinId] ?? part.payoutRef}
+                      onChange={(e) => {
+                        setRefInputs((prev) => ({ ...prev, [part.spinId]: e.target.value }));
+                        if (refErrors[part.spinId]) {
+                          setRefErrors((prev) => {
+                            const next = { ...prev };
+                            delete next[part.spinId];
+                            return next;
+                          });
+                        }
+                      }}
+                      placeholder={
+                        rType === "item"
+                          ? "Delivery / Claim Note"
+                          : "GCash Ref No. (e.g. GC-904812731)"
                       }
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>{rType === "item" ? "Mark Claimed" : "Mark Sent"}</span>
-                    </Button>
-                  )}
+                      aria-label="Fulfillment reference note"
+                      className="font-mono-tech"
+                    />
+                    {refErrors[part.spinId] && (
+                      <p role="alert" className="mt-1 text-[11px] font-semibold text-rose-300">
+                        {refErrors[part.spinId]}
+                      </p>
+                    )}
+                  </div>
 
-                  {part.payoutStatus === "sent" && (
-                    <Button
-                      variant="cmsPill"
-                      size="sm"
-                      onClick={() =>
-                        setConfirmPayoutAction({
-                          spinId: part.spinId,
-                          displayName: part.displayName,
-                          rewardSummary:
-                            rType === "cash" ? formatPesos(part.amountPhp) : part.prizeLabel.en,
-                          payoutRef: refInputs[part.spinId] ?? part.payoutRef,
-                          nextStatus: "pending",
-                        })
-                      }
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Undo</span>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <Button variant="cmsPill" size="sm" onClick={() => openEditModal(part)}>
+                      <Edit3 className="h-3.5 w-3.5 text-[#fbcfe8]" />
+                      <span>Edit</span>
                     </Button>
-                  )}
 
-                  {part.payoutStatus !== "void" && (
-                    <Button
-                      variant="dangerPill"
-                      size="sm"
-                      onClick={() =>
-                        setConfirmPayoutAction({
-                          spinId: part.spinId,
-                          displayName: part.displayName,
-                          rewardSummary:
-                            rType === "cash" ? formatPesos(part.amountPhp) : part.prizeLabel.en,
-                          payoutRef: refInputs[part.spinId] ?? part.payoutRef,
-                          nextStatus: "void",
-                        })
-                      }
-                    >
-                      <Ban className="h-3.5 w-3.5" />
-                      <span>Void</span>
-                    </Button>
-                  )}
+                    {part.payoutStatus !== "sent" && (
+                      <Button
+                        variant="cmsPrimary"
+                        size="sm"
+                        onClick={() => requestPayoutStatusChange(part, "sent")}
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>{rType === "item" ? "Mark Claimed" : "Mark Sent"}</span>
+                      </Button>
+                    )}
+
+                    {part.payoutStatus === "sent" && (
+                      <Button
+                        variant="cmsPill"
+                        size="sm"
+                        onClick={() => requestPayoutStatusChange(part, "pending")}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>Undo</span>
+                      </Button>
+                    )}
+
+                    {part.payoutStatus !== "void" && (
+                      <Button
+                        variant="dangerPill"
+                        size="sm"
+                        onClick={() => requestPayoutStatusChange(part, "void")}
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        <span>Void</span>
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </SculptedCard>
-          );
-        })}
-      </div>
+              </SculptedCard>
+            );
+          })}
+        </div>
+      )}
 
       {/* REUSABLE MODAL FOR EDITING PARTICIPANT DETAILS */}
       <Modal
@@ -527,8 +562,12 @@ export function ParticipantsPayoutPanel({
             <Input
               id="modal-edit-name"
               type="text"
+              maxLength={50}
               value={editName}
-              onChange={(e) => setEditName(e.target.value)}
+              onChange={(e) => {
+                setEditName(e.target.value);
+                if (editError) setEditError(null);
+              }}
               className="font-bold"
             />
           </FormField>
@@ -542,9 +581,14 @@ export function ParticipantsPayoutPanel({
             <Input
               id="modal-edit-gcash"
               type="tel"
+              inputMode="numeric"
+              maxLength={14}
               value={editGcash}
               hasError={Boolean(editError)}
-              onChange={(e) => setEditGcash(formatGcash(e.target.value))}
+              onChange={(e) => {
+                setEditGcash(formatGcash(e.target.value));
+                if (editError) setEditError(null);
+              }}
               className="font-mono-tech font-bold text-[#fbcfe8]"
             />
           </FormField>

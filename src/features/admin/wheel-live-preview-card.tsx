@@ -111,6 +111,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
   return (
     <SculptedCard
       variant="gold"
+      padding="sm"
       className="flex h-full flex-col justify-between overflow-hidden text-center"
     >
       <SculptedCardHeader
@@ -148,7 +149,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
       ) : (
         <div className="my-auto flex w-full flex-col items-center">
           {/* Compact SVG Wheel */}
-          <div className="relative flex w-full max-w-[235px] items-center justify-center xl:max-w-[248px]">
+          <div className="relative flex w-full max-w-[210px] items-center justify-center xl:max-w-[228px]">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
@@ -283,13 +284,13 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
 
           <Button
             variant="cmsPrimary"
-            size="md"
+            size="sm"
             fullWidth
-            className="mt-2.5"
+            className="mt-2"
             disabled={activePrizes.length < 2 || totalWeight <= 0 || isSpinning}
             onClick={handleTestSpin}
           >
-            <Play className="h-4 w-4 shrink-0" />
+            <Play className="h-3.5 w-3.5 shrink-0" />
             <span>{isSpinning ? "Spinning Preview…" : "Test Spin"}</span>
           </Button>
         </div>

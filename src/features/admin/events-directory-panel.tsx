@@ -55,14 +55,16 @@ export function EventsDirectoryPanel({
   return (
     <div className="flex flex-col gap-4 xl:min-h-0 xl:flex-1">
       <SculptedCard className="flex flex-col xl:min-h-0 xl:flex-1">
-        <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2.5">
-          <SegmentedTabs
-            items={filterTabs}
-            activeId={filter}
-            onChange={setFilter}
-            ariaLabel="Filter events by status"
-          />
-          <Button variant="cmsPrimary" size="md" onClick={onCreateNew}>
+        <div className="mb-4 flex shrink-0 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="min-w-0 max-w-full">
+            <SegmentedTabs
+              items={filterTabs}
+              activeId={filter}
+              onChange={setFilter}
+              ariaLabel="Filter events by status"
+            />
+          </div>
+          <Button variant="cmsPrimary" size="md" className="w-full sm:w-auto" onClick={onCreateNew}>
             <Plus className="h-4 w-4 shrink-0" />
             <span>Create Event</span>
           </Button>

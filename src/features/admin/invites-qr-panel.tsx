@@ -24,6 +24,7 @@ import {
   createQrDataUrl,
 } from "@/features/admin/qr-pass-canvas";
 import type { InviteRecord } from "@/features/spin/server-store";
+import { adminInviteMessageSchema } from "@/lib/validation/admin";
 import {
   CalendarClock,
   Check,
@@ -117,6 +118,7 @@ export function InvitesQrPanel({
     codeDisplay: string;
     url: string;
     draftMessage: string;
+    error: string | null;
   } | null>(null);
 
   const [confirmInviteAction, setConfirmInviteAction] = useState<{
@@ -150,6 +152,7 @@ export function InvitesQrPanel({
           url: target.url,
           template: messageTemplate,
         }),
+        error: null,
       });
     },
     [eventTitle, messageTemplate],
@@ -489,14 +492,21 @@ export function InvitesQrPanel({
       <div className="grid grid-cols-1 gap-5 xl:min-h-0 xl:flex-1 xl:grid-cols-12 xl:grid-rows-[minmax(0,1fr)]">
         {/* LEFT 8 COLS: Full-Height Invites Directory with Modal Generator Trigger */}
         <SculptedCard className="flex flex-col xl:col-span-8 xl:min-h-0">
-          <div className="mb-3.5 flex shrink-0 flex-wrap items-center justify-between gap-2.5">
-            <SegmentedTabs
-              items={filterTabs}
-              activeId={filterTab}
-              onChange={setFilterTab}
-              ariaLabel="Filter invites by lifecycle status"
-            />
-            <Button variant="cmsPrimary" size="md" onClick={() => setIsGenerateModalOpen(true)}>
+          <div className="mb-3.5 flex shrink-0 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="min-w-0 max-w-full">
+              <SegmentedTabs
+                items={filterTabs}
+                activeId={filterTab}
+                onChange={setFilterTab}
+                ariaLabel="Filter invites by lifecycle status"
+              />
+            </div>
+            <Button
+              variant="cmsPrimary"
+              size="md"
+              className="w-full sm:w-auto"
+              onClick={() => setIsGenerateModalOpen(true)}
+            >
               <Plus className="h-4 w-4 shrink-0" />
               <span>Generate Invite</span>
             </Button>
@@ -561,7 +571,7 @@ export function InvitesQrPanel({
                 return (
                   <div
                     key={inv.id}
-                    className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition-colors ${
+                    className={`flex flex-col gap-2.5 rounded-2xl border px-3.5 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 ${
                       isSelectedInDock
                         ? "border-[#fbcfe8]/50 bg-white/[0.08]"
                         : "border-white/15 bg-black/35 hover:border-white/28"
@@ -605,7 +615,7 @@ export function InvitesQrPanel({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center justify-end gap-1.5">
                       {plaintextCode ? (
                         <>
                           <Button
@@ -694,6 +704,7 @@ export function InvitesQrPanel({
         <aside className="xl:col-span-4 xl:min-h-0">
           <SculptedCard
             variant="gold"
+            padding="sm"
             className="flex h-full flex-col justify-between overflow-hidden text-center"
           >
             <SculptedCardHeader
@@ -702,7 +713,7 @@ export function InvitesQrPanel({
               title="Branded QR Invite Pass"
               subtitle="Print-ready pass card & quick share"
               tooltip="Select QR on any invite to preview and download its high-resolution branded pass card."
-              className="mb-2 w-full"
+              className="mb-1.5 w-full"
             />
 
             {qrPreview ? (
@@ -710,26 +721,26 @@ export function InvitesQrPanel({
                 <p className="max-w-full truncate font-mono-tech text-[10px] font-bold tracking-widest text-[#fbcfe8] uppercase">
                   {eventTitle}
                 </p>
-                <p className="mb-2.5 max-w-full truncate text-sm font-extrabold text-white">
+                <p className="mb-1.5 max-w-full truncate text-xs font-extrabold text-white">
                   {qrPreview.nicknameHint}
                 </p>
 
-                <div className="rounded-2xl border-2 border-[#fbcfe8] bg-white p-2.5 shadow-xl">
+                <div className="rounded-xl border-2 border-[#fbcfe8] bg-white p-2 shadow-xl">
                   <img
                     src={qrPreview.dataUrl}
                     alt={`QR Code for ${qrPreview.codeDisplay}`}
-                    className="h-36 w-36"
+                    className="h-28 w-28 xl:h-32 xl:w-32"
                   />
                 </div>
 
-                <p className="mt-2.5 font-display-condensed text-xl font-bold tracking-widest text-[#fbcfe8]">
+                <p className="mt-2 font-display-condensed text-lg font-bold tracking-widest text-[#fbcfe8]">
                   {qrPreview.codeDisplay}
                 </p>
                 <p className="mt-0.5 max-w-full truncate font-mono-tech text-[10px] text-white/60">
                   {qrPreview.url}
                 </p>
 
-                <div className="mt-3 grid w-full grid-cols-2 gap-2">
+                <div className="mt-2 grid w-full grid-cols-2 gap-1.5">
                   <Button
                     variant="cmsPill"
                     size="sm"
@@ -742,8 +753,8 @@ export function InvitesQrPanel({
                       )
                     }
                   >
-                    <Copy className="h-3.5 w-3.5 text-[#fbcfe8]" />
-                    <span>Copy Link</span>
+                    <Copy className="h-3.5 w-3.5 shrink-0 text-[#fbcfe8]" />
+                    <span className="truncate">Copy Link</span>
                   </Button>
                   <Button
                     variant="cmsPill"
@@ -757,20 +768,20 @@ export function InvitesQrPanel({
                       })
                     }
                   >
-                    <MessageSquareText className="h-3.5 w-3.5 text-emerald-300" />
-                    <span>Edit & Copy Msg</span>
+                    <MessageSquareText className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                    <span className="truncate">Edit Msg</span>
                   </Button>
                 </div>
 
                 <Button
                   variant="cmsPrimary"
-                  size="md"
+                  size="sm"
                   fullWidth
                   disabled={isDownloadingPass}
-                  className="mt-2"
+                  className="mt-1.5"
                   onClick={() => handleDownloadBrandedPass(qrPreview)}
                 >
-                  <Download className="h-4 w-4 shrink-0" />
+                  <Download className="h-3.5 w-3.5 shrink-0" />
                   <span>{isDownloadingPass ? "Rendering Card…" : "Download Pass PNG"}</span>
                 </Button>
               </div>
@@ -839,7 +850,7 @@ export function InvitesQrPanel({
                     // Ignore storage errors
                   }
                   setMessageModalState((prev) =>
-                    prev ? { ...prev, draftMessage: resetMsg } : null,
+                    prev ? { ...prev, draftMessage: resetMsg, error: null } : null,
                   );
                   toast({ message: "Reset invitation message to default.", variant: "info" });
                 }}
@@ -850,7 +861,14 @@ export function InvitesQrPanel({
                 variant="cmsPill"
                 size="sm"
                 onClick={() => {
-                  const templateFromDraft = messageModalState.draftMessage
+                  const parsed = adminInviteMessageSchema.safeParse(messageModalState.draftMessage);
+                  if (!parsed.success) {
+                    const msg =
+                      parsed.error.issues[0]?.message ?? "Please enter a valid invitation message.";
+                    setMessageModalState((prev) => (prev ? { ...prev, error: msg } : null));
+                    return;
+                  }
+                  const templateFromDraft = parsed.data
                     .replaceAll(messageModalState.url, "{link}")
                     .replaceAll(messageModalState.codeDisplay, "{code}")
                     .replaceAll(
@@ -868,7 +886,7 @@ export function InvitesQrPanel({
                   }
                   void handleCopyText(
                     `modal-msg-save-${messageModalState.codeDisplay}`,
-                    messageModalState.draftMessage,
+                    parsed.data,
                     "Saved as default template & copied message!",
                   );
                   setMessageModalState(null);
@@ -880,9 +898,16 @@ export function InvitesQrPanel({
                 variant="cmsPrimary"
                 size="sm"
                 onClick={() => {
+                  const parsed = adminInviteMessageSchema.safeParse(messageModalState.draftMessage);
+                  if (!parsed.success) {
+                    const msg =
+                      parsed.error.issues[0]?.message ?? "Please enter a valid invitation message.";
+                    setMessageModalState((prev) => (prev ? { ...prev, error: msg } : null));
+                    return;
+                  }
                   void handleCopyText(
                     `modal-msg-copy-${messageModalState.codeDisplay}`,
-                    messageModalState.draftMessage,
+                    parsed.data,
                     `Copied message for ${messageModalState.nicknameHint}.`,
                   );
                   setMessageModalState(null);
@@ -899,19 +924,41 @@ export function InvitesQrPanel({
           <div className="space-y-2.5">
             <textarea
               rows={6}
+              maxLength={600}
               value={messageModalState.draftMessage}
               onChange={(e) =>
                 setMessageModalState((prev) =>
-                  prev ? { ...prev, draftMessage: e.target.value } : null,
+                  prev ? { ...prev, draftMessage: e.target.value, error: null } : null,
                 )
               }
               aria-label="Editable chat invitation message"
-              className="w-full resize-none rounded-2xl border border-white/15 bg-black/40 p-3.5 text-xs leading-relaxed text-white placeholder:text-white/40 focus:border-[#fbcfe8]/70 focus:outline-none focus:ring-2 focus:ring-[#fbcfe8]/20"
+              aria-invalid={Boolean(messageModalState.error)}
+              className={`w-full resize-none rounded-2xl border bg-black/40 p-3.5 text-xs leading-relaxed text-white placeholder:text-white/40 focus:outline-none focus:ring-2 ${
+                messageModalState.error
+                  ? "border-rose-400/70 focus:border-rose-400 focus:ring-rose-400/20"
+                  : "border-white/15 focus:border-[#fbcfe8]/70 focus:ring-[#fbcfe8]/20"
+              }`}
             />
-            <p className="font-mono-tech text-[10px] text-white/55">
-              Tip: Click <strong className="text-white/80">Save Default &amp; Copy</strong> to reuse
-              your wording automatically for future invites.
-            </p>
+            {messageModalState.error && (
+              <p role="alert" className="text-xs font-semibold text-rose-300">
+                {messageModalState.error}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[10px] text-white/55">
+              <span>
+                Tip: Click <strong className="text-white/80">Save Default &amp; Copy</strong> to
+                reuse your wording automatically.
+              </span>
+              <span
+                className={
+                  messageModalState.draftMessage.trim().length < 5
+                    ? "font-bold text-rose-300"
+                    : "text-white/60"
+                }
+              >
+                {messageModalState.draftMessage.length} / 600
+              </span>
+            </div>
           </div>
         )}
       </Modal>
@@ -929,21 +976,17 @@ export function InvitesQrPanel({
               <Button
                 variant="cmsPill"
                 size="sm"
-                onClick={() =>
-                  handleCopyText(
-                    `modal-msg-${qrPreview.inviteId}`,
-                    buildShareableInviteMessage({
-                      eventTitle,
-                      nicknameHint: qrPreview.nicknameHint,
-                      codeDisplay: qrPreview.codeDisplay,
-                      url: qrPreview.url,
-                    }),
-                    `Chat invitation copied for ${qrPreview.nicknameHint}.`,
-                  )
-                }
+                onClick={() => {
+                  setIsQrModalOpen(false);
+                  openMessageEditor({
+                    nicknameHint: qrPreview.nicknameHint,
+                    codeDisplay: qrPreview.codeDisplay,
+                    url: qrPreview.url,
+                  });
+                }}
               >
                 <MessageSquareText className="h-3.5 w-3.5 text-emerald-300" />
-                <span>Copy Message</span>
+                <span>Edit & Copy Msg</span>
               </Button>
               <Button
                 variant="cmsPrimary"
