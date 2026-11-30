@@ -592,9 +592,11 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       spin.shockwaveProgress = Math.min(1, spin.shockwaveProgress + delta * 1.25);
       const p = spin.shockwaveProgress;
       const scale = 0.4 + p * 2.4;
+      shockwaveMeshRef.current.visible = p < 1;
       shockwaveMeshRef.current.scale.set(scale, scale, 1);
       shockwaveMatRef.current.opacity = (1 - p) * 0.75;
-    } else if (shockwaveMatRef.current) {
+    } else if (shockwaveMeshRef.current && shockwaveMatRef.current) {
+      shockwaveMeshRef.current.visible = false;
       shockwaveMatRef.current.opacity = 0;
     }
 
@@ -699,13 +701,14 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       {/* Layer 2: Solid 3D Segmented Prize Wheel + Attached Top Pointer Flapper */}
       <group ref={wheelGroupRef} position={[0, 0, -0.35]} scale={mobileResponsiveScale}>
         {/* Expanding 3D Golden Shockwave Ring on Win Reveal */}
-        <mesh ref={shockwaveMeshRef} position={[0, 0, 0.16]}>
+        <mesh ref={shockwaveMeshRef} position={[0, 0, 0.16]} visible={false}>
           <ringGeometry args={[0.75, 0.88, 64]} />
           <meshBasicMaterial
             ref={shockwaveMatRef}
             color={theme.tokens.accentGold}
             transparent
             opacity={0}
+            depthWrite={false}
             side={DoubleSide}
           />
         </mesh>
