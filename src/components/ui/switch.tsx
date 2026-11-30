@@ -79,6 +79,7 @@ export interface SwitchRowProps {
   checked: boolean;
   onChange: (nextChecked: boolean) => void;
   disabled?: boolean;
+  className?: string;
 }
 
 /**
@@ -91,9 +92,15 @@ export function SwitchRow({
   checked,
   onChange,
   disabled = false,
+  className,
 }: SwitchRowProps) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/12 bg-black/35 px-3.5 py-3 transition-colors hover:border-white/25">
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 rounded-2xl border border-white/12 bg-black/35 px-3.5 py-3 transition-colors hover:border-white/25",
+        className,
+      )}
+    >
       <div className="flex min-w-0 items-start gap-2.5">
         {Icon && <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#fbcfe8]" aria-hidden="true" />}
         <div className="min-w-0 space-y-0.5">

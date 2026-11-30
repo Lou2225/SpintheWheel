@@ -2,7 +2,9 @@
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { playUiTap } from "@/lib/audio/sound-effects";
+import { useReducedMotion } from "@/lib/perf/quality-tier";
 import { type LucideIcon, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 export interface NavigationItem<T extends string = string> {
@@ -36,6 +38,7 @@ export function SculptedSidebar<T extends string = string>({
   footer,
   defaultCollapsed = false,
 }: SculptedSidebarProps<T>) {
+  const reducedMotion = useReducedMotion();
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
   const manualToggleRef = useRef(false);
   const railRef = useRef<HTMLDivElement | null>(null);
@@ -175,17 +178,30 @@ export function SculptedSidebar<T extends string = string>({
                     onSelect(item.id);
                   }}
                   aria-current={isActive ? "page" : undefined}
-                  className={`font-nav-manrope group relative flex cursor-pointer items-center transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none ${
+                  className={`font-nav-manrope group relative flex cursor-pointer items-center transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none ${
                     isCollapsed
                       ? "h-11 w-11 justify-center rounded-full"
                       : "w-full justify-between gap-2 rounded-full px-3.5 py-2.5 text-left"
                   } ${
                     isActive
-                      ? "bg-[#fbcfe8] font-bold text-[#011d17] shadow-[0_8px_22px_rgba(251,207,232,0.28)]"
+                      ? "font-bold text-[#011d17]"
                       : "font-medium text-white/75 hover:bg-white/10 hover:text-white"
                   }`}
                 >
-                  <div className="relative flex min-w-0 items-center gap-2.5">
+                  {isActive && (
+                    <motion.span
+                      layoutId="sculpted-sidebar-active-pill"
+                      transition={
+                        reducedMotion
+                          ? { duration: 0.01 }
+                          : { type: "spring", stiffness: 460, damping: 34, mass: 0.7 }
+                      }
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[#fbcfe8] shadow-[0_8px_22px_rgba(251,207,232,0.28)]"
+                    />
+                  )}
+
+                  <div className="relative z-10 flex min-w-0 items-center gap-2.5">
                     <Icon
                       className={`h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105 ${
                         isActive ? "text-[#011d17]" : "text-[#fbcfe8]"
@@ -208,7 +224,7 @@ export function SculptedSidebar<T extends string = string>({
                   {/* Expanded Right-Aligned Counter Badge */}
                   {!isCollapsed && item.count !== undefined && (
                     <span
-                      className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono-tech text-[10px] font-bold ${
+                      className={`relative z-10 flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono-tech text-[10px] font-bold transition-colors ${
                         isActive
                           ? "bg-[#011d17] text-[#fbcfe8]"
                           : "border border-white/15 bg-black/45 text-[#fbcfe8]"

@@ -28,10 +28,14 @@ import {
 } from "@/features/admin/event-workspace-panel";
 import { EventsDirectoryPanel } from "@/features/admin/events-directory-panel";
 import { INVITE_SESSION_CODES_KEY } from "@/features/admin/invites-qr-panel";
-import { SettingsSecurityPanel } from "@/features/admin/settings-security-panel";
+import {
+  SettingsSecurityPanel,
+  type SettingsSubPage,
+} from "@/features/admin/settings-security-panel";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
+import { useReducedMotion } from "@/lib/perf/quality-tier";
 import type { AdminAuthMode } from "@/lib/security/admin-session";
 import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
 import {
@@ -47,6 +51,7 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
@@ -85,6 +90,7 @@ function broadcastAdminAuthEvent(eventType: "authenticated" | "signed-out"): voi
  * - Viewport uses reusable `<ScrollArea />`, `<WorkspaceTopBar />`, `<SculptedSidebar />`, `<FloatingBottomNav />`
  */
 export function AdminDashboard() {
+  const reducedMotion = useReducedMotion();
   const { toast } = useToast();
   const [authMode, setAuthMode] = useState<AdminAuthMode>("local-passcode");
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
@@ -102,6 +108,7 @@ export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<AdminTab>("analytics");
   const [eventsViewMode, setEventsViewMode] = useState<"directory" | "workspace">("directory");
   const [eventSubTab, setEventSubTab] = useState<EventWorkspaceTab>("wheel");
+  const [settingsSubPage, setSettingsSubPage] = useState<SettingsSubPage | null>(null);
   const [globalSearch, setGlobalSearch] = useState("");
   const [isBlueTheme, setIsBlueTheme] = useState(false);
   const [isLockConfirmOpen, setIsLockConfirmOpen] = useState(false);
@@ -691,15 +698,71 @@ export function AdminDashboard() {
   const activeNav = navItems.find((item) => item.id === activeTab) ?? navItems[0];
   const pendingPayoutCount = snapshot?.analytics.payoutCounts.pending ?? 0;
   const eventStatus = snapshot?.event.status.toUpperCase() ?? "DRAFT";
-  const budgetAwarded = snapshot?.analytics.budget.totalAwardedPhp ?? 0;
-  const budgetCap = snapshot?.analytics.budget.budgetCapPhp ?? 0;
-  const budgetPct =
-    budgetCap > 0 ? Math.min(100, Math.round((budgetAwarded / budgetCap) * 100)) : 0;
   const isEventWorkspaceView =
     activeTab === "events" && eventsViewMode === "workspace" && Boolean(snapshot?.event.id);
   const isViewportLockedCanvas =
     activeTab === "events" &&
     (eventsViewMode === "directory" || eventSubTab === "wheel" || eventSubTab === "invites");
+
+  // Context-aware Sidebar Budget calculation:
+  // Inside an Event Workspace -> shows that event; outside -> rolls up Live Events (or latest event).
+  const liveEventsList = (snapshot?.events ?? []).filter((ev) => ev.status === "live");
+  const sidebarBudgetContext = (() => {
+    if (isEventWorkspaceView && snapshot?.event.id) {
+      return {
+        label: snapshot.event.content.title.en || "Active Event",
+        awarded: snapshot.analytics.budget.totalAwardedPhp,
+        cap: snapshot.analytics.budget.budgetCapPhp,
+        targetEventId: snapshot.event.id,
+      };
+    }
+    if (liveEventsList.length > 1) {
+      return {
+        label: `Live Events (${liveEventsList.length})`,
+        awarded: liveEventsList.reduce((sum, ev) => sum + ev.totalAwardedPhp, 0),
+        cap: liveEventsList.reduce((sum, ev) => sum + ev.budgetCapPhp, 0),
+        targetEventId: null as string | null,
+      };
+    }
+    if (liveEventsList.length === 1 && liveEventsList[0]) {
+      return {
+        label: liveEventsList[0].titleEn || "Live Event",
+        awarded: liveEventsList[0].totalAwardedPhp,
+        cap: liveEventsList[0].budgetCapPhp,
+        targetEventId: liveEventsList[0].id,
+      };
+    }
+    return {
+      label: snapshot?.event.content.title.en || "Budget Used",
+      awarded: snapshot?.analytics.budget.totalAwardedPhp ?? 0,
+      cap: snapshot?.analytics.budget.budgetCapPhp ?? 0,
+      targetEventId: snapshot?.event.id || null,
+    };
+  })();
+
+  const budgetPct =
+    sidebarBudgetContext.cap > 0
+      ? Math.min(100, Math.round((sidebarBudgetContext.awarded / sidebarBudgetContext.cap) * 100))
+      : 0;
+  const budgetBarTone =
+    budgetPct >= 100 ? "bg-rose-400" : budgetPct >= 80 ? "bg-amber-400" : "bg-[#fbcfe8]";
+
+  const handleSelectPrimaryNav = (nextTab: AdminTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === "events" && activeTab === "events") {
+      setEventsViewMode("directory");
+    }
+    if (nextTab === "settings") {
+      setSettingsSubPage(null);
+    }
+  };
+
+  const mainViewKey =
+    activeTab === "events"
+      ? eventsViewMode === "workspace" && snapshot?.event.id
+        ? `events-workspace-${snapshot.event.id}`
+        : "events-directory"
+      : activeTab;
 
   return (
     <div
@@ -721,7 +784,7 @@ export function AdminDashboard() {
         }}
         notificationCount={pendingPayoutCount}
         onNotificationClick={() => openEventWorkspace(undefined, "payouts")}
-        onOpenSettings={() => setActiveTab("settings")}
+        onOpenSettings={() => handleSelectPrimaryNav("settings")}
         organizerName={adminEmailDisplay ?? "LouValdellon"}
         onLockSession={() => setIsLockConfirmOpen(true)}
       />
@@ -732,34 +795,47 @@ export function AdminDashboard() {
         <SculptedSidebar
           items={navItems}
           activeId={activeTab}
-          onSelect={(nextTab) => {
-            setActiveTab(nextTab);
-            if (nextTab === "events" && activeTab === "events") {
-              setEventsViewMode("directory");
-            }
-          }}
+          onSelect={handleSelectPrimaryNav}
           footer={
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-nav-manrope flex items-center gap-1.5 font-semibold text-white/80">
-                  <Wallet className="h-3.5 w-3.5 text-[#fbcfe8]" />
-                  <span>Budget Used</span>
+            <button
+              type="button"
+              onClick={() => {
+                playUiTap();
+                if (sidebarBudgetContext.targetEventId) {
+                  openEventWorkspace(sidebarBudgetContext.targetEventId, "wheel");
+                } else {
+                  setActiveTab("events");
+                  setEventsViewMode("directory");
+                }
+              }}
+              className="group w-full cursor-pointer space-y-1.5 text-left transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbcfe8]"
+            >
+              <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                <span className="font-nav-manrope flex min-w-0 items-center gap-1.5 font-semibold text-white/85 group-hover:text-white">
+                  <Wallet className="h-3.5 w-3.5 shrink-0 text-[#fbcfe8]" />
+                  <span className="truncate">{sidebarBudgetContext.label}</span>
                 </span>
-                <span className="font-mono-tech font-bold text-[#fbcfe8]">{budgetPct}%</span>
+                <span className="shrink-0 font-mono-tech font-bold text-[#fbcfe8]">
+                  {sidebarBudgetContext.cap > 0 ? `${budgetPct}%` : "—"}
+                </span>
               </div>
 
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
                 <div
-                  className="h-full rounded-full bg-[#fbcfe8] transition-all duration-300"
+                  className={`h-full rounded-full transition-all duration-300 ${budgetBarTone}`}
                   style={{ width: `${budgetPct}%` }}
                 />
               </div>
 
               <p className="flex justify-between font-mono-tech text-[10px] text-white/65">
-                <span>{formatPesos(budgetAwarded)}</span>
-                <span>Cap {formatPesos(budgetCap)}</span>
+                <span>{formatPesos(sidebarBudgetContext.awarded)}</span>
+                <span>
+                  {sidebarBudgetContext.cap > 0
+                    ? `Cap ${formatPesos(sidebarBudgetContext.cap)}`
+                    : "No cap set"}
+                </span>
               </p>
-            </div>
+            </button>
           }
         />
 
@@ -770,10 +846,12 @@ export function AdminDashboard() {
             isViewportLockedCanvas ? "xl:flex xl:flex-col xl:overflow-y-hidden" : ""
           }`}
         >
-          {/* Module Header (deduplicated on < md inside Event Workspace to keep mobile content above the fold) */}
+          {/* Module Header (deduplicated on < md inside drilled-in sub-pages to keep mobile content above the fold) */}
           <header
             className={`mb-3 shrink-0 flex-wrap items-end justify-between gap-3 sm:mb-3.5 ${
-              isEventWorkspaceView ? "hidden md:flex" : "flex"
+              isEventWorkspaceView || (activeTab === "settings" && settingsSubPage !== null)
+                ? "hidden md:flex"
+                : "flex"
             }`}
           >
             <div>
@@ -827,71 +905,82 @@ export function AdminDashboard() {
           </header>
 
           {snapshot && (
-            <div
-              className={`w-full ${
-                isViewportLockedCanvas ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col" : ""
-              }`}
-            >
-              {activeTab === "analytics" && (
-                <AnalyticsPanel
-                  analytics={snapshot.analytics}
-                  invites={snapshot.invites}
-                  participants={snapshot.participants}
-                  auditLogs={snapshot.auditLogs}
-                  onNavigateTab={handleLegacyTabJump}
-                />
-              )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={mainViewKey}
+                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: reducedMotion ? 0.05 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className={`w-full ${
+                  isViewportLockedCanvas ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col" : ""
+                }`}
+              >
+                {activeTab === "analytics" && (
+                  <AnalyticsPanel
+                    analytics={snapshot.analytics}
+                    invites={snapshot.invites}
+                    participants={snapshot.participants}
+                    auditLogs={snapshot.auditLogs}
+                    onNavigateTab={handleLegacyTabJump}
+                  />
+                )}
 
-              {activeTab === "events" &&
-                (eventsViewMode === "workspace" && snapshot.event.id ? (
-                  <EventWorkspacePanel
-                    snapshot={snapshot}
-                    activeSubTab={eventSubTab}
-                    globalSearch={globalSearch}
-                    onChangeSubTab={setEventSubTab}
-                    onBackToDirectory={() => {
-                      playUiTap();
-                      setEventsViewMode("directory");
-                    }}
-                    onSwitchEvent={(id) => void handleSelectEvent(id)}
-                    onCreateNewEvent={() => {
-                      playUiTap();
-                      setIsCreateEventOpen(true);
-                    }}
+                {activeTab === "events" &&
+                  (eventsViewMode === "workspace" && snapshot.event.id ? (
+                    <EventWorkspacePanel
+                      snapshot={snapshot}
+                      activeSubTab={eventSubTab}
+                      globalSearch={globalSearch}
+                      onChangeSubTab={setEventSubTab}
+                      onBackToDirectory={() => {
+                        playUiTap();
+                        setEventsViewMode("directory");
+                      }}
+                      onSwitchEvent={(id) => void handleSelectEvent(id)}
+                      onCreateNewEvent={() => {
+                        playUiTap();
+                        setIsCreateEventOpen(true);
+                      }}
+                      onUpdated={() => loadSnapshot()}
+                    />
+                  ) : (
+                    <EventsDirectoryPanel
+                      events={snapshot.events}
+                      activeEventId={selectedEventId ?? snapshot.event.id}
+                      globalSearch={globalSearch}
+                      onOpenEvent={(eventId) => openEventWorkspace(eventId, "wheel")}
+                      onCreateNew={() => {
+                        playUiTap();
+                        setIsCreateEventOpen(true);
+                      }}
+                    />
+                  ))}
+
+                {activeTab === "settings" && (
+                  <SettingsSecurityPanel
+                    event={snapshot.event}
+                    invites={snapshot.invites}
+                    participants={snapshot.participants}
+                    auditLogs={snapshot.auditLogs}
+                    authMode={authMode}
+                    adminEmail={adminEmailDisplay}
+                    isBlueTheme={isBlueTheme}
+                    activePage={settingsSubPage}
+                    onChangePage={setSettingsSubPage}
+                    onSelectTheme={handleSelectTheme}
+                    onLockSession={() => setIsLockConfirmOpen(true)}
                     onUpdated={() => loadSnapshot()}
                   />
-                ) : (
-                  <EventsDirectoryPanel
-                    events={snapshot.events}
-                    activeEventId={selectedEventId ?? snapshot.event.id}
-                    globalSearch={globalSearch}
-                    onOpenEvent={(eventId) => openEventWorkspace(eventId, "wheel")}
-                    onCreateNew={() => {
-                      playUiTap();
-                      setIsCreateEventOpen(true);
-                    }}
-                  />
-                ))}
-
-              {activeTab === "settings" && (
-                <SettingsSecurityPanel
-                  event={snapshot.event}
-                  invites={snapshot.invites}
-                  participants={snapshot.participants}
-                  auditLogs={snapshot.auditLogs}
-                  isBlueTheme={isBlueTheme}
-                  onSelectTheme={handleSelectTheme}
-                  onLockSession={() => setIsLockConfirmOpen(true)}
-                  onUpdated={() => loadSnapshot()}
-                />
-              )}
-            </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
           )}
         </ScrollArea>
       </div>
 
       {/* 3. MOBILE & TABLET FLOATING BOTTOM NAVIGATION (< lg) */}
-      <FloatingBottomNav items={navItems} activeId={activeTab} onSelect={setActiveTab} />
+      <FloatingBottomNav items={navItems} activeId={activeTab} onSelect={handleSelectPrimaryNav} />
 
       {/* CREATE EVENT MODAL */}
       <CreateEventModal
@@ -905,11 +994,15 @@ export function AdminDashboard() {
         open={isLockConfirmOpen}
         onCancel={() => setIsLockConfirmOpen(false)}
         onConfirm={handleLockSession}
-        title="Lock Admin Session"
-        description="Lock the Admin Studio right now? You will need to re-enter your organizer passcode to unlock it again."
+        title={authMode === "supabase" ? "Sign Out & Lock Studio" : "Lock Admin Session"}
+        description={
+          authMode === "supabase"
+            ? "Sign out of your organizer account right now? You will need to verify via email again to unlock the Admin Studio."
+            : "Lock the Admin Studio right now? You will need to re-enter your organizer passcode to unlock it again."
+        }
         icon={Lock}
         tone="danger"
-        confirmLabel="Lock Session"
+        confirmLabel={authMode === "supabase" ? "Sign Out" : "Lock Session"}
       />
     </div>
   );

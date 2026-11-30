@@ -1,7 +1,9 @@
 "use client";
 
 import { playUiTap } from "@/lib/audio/sound-effects";
+import { useReducedMotion } from "@/lib/perf/quality-tier";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -45,6 +47,7 @@ interface PopoverCoords {
   left: number;
   width: number;
   maxHeight: number;
+  openAbove: boolean;
   surfaceBg: string;
 }
 
@@ -175,6 +178,7 @@ export function DatePicker({
   className = "",
   disabled = false,
 }: DatePickerProps) {
+  const reducedMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<PopoverCoords | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -213,12 +217,15 @@ export function DatePicker({
     // Smart vertical placement: open below if it fits, else flip above if it fits,
     // else clamp cleanly inside the viewport so it NEVER clips off top or bottom!
     let top: number;
+    let openAbove = false;
     if (spaceBelow >= popH + 8) {
       top = rect.bottom + 8;
     } else if (spaceAbove >= popH + 8) {
       top = rect.top - popH - 8;
+      openAbove = true;
     } else if (spaceAbove > spaceBelow) {
       top = Math.max(VIEWPORT_MARGIN, rect.top - popH - 8);
+      openAbove = true;
     } else {
       top = Math.max(VIEWPORT_MARGIN, Math.min(vh - popH - VIEWPORT_MARGIN, rect.bottom + 8));
     }
@@ -237,6 +244,7 @@ export function DatePicker({
       left,
       width,
       maxHeight: Math.max(220, vh - VIEWPORT_MARGIN * 2),
+      openAbove,
       surfaceBg,
     });
   }, []);
@@ -351,130 +359,145 @@ export function DatePicker({
         </button>
       )}
 
-      {isOpen &&
-        coords &&
-        typeof document !== "undefined" &&
+      {typeof document !== "undefined" &&
         createPortal(
-          <dialog
-            ref={popoverRef}
-            open
-            aria-label={ariaLabel}
-            style={{
-              position: "fixed",
-              top: coords.top,
-              left: coords.left,
-              width: coords.width,
-              maxHeight: coords.maxHeight,
-              backgroundColor: coords.surfaceBg,
-            }}
-            className="z-[90] m-0 overflow-y-auto rounded-2xl border border-white/20 p-3.5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
-          >
-            {/* Month / Year Navigation */}
-            <div className="mb-2.5 flex items-center justify-between gap-1">
-              <button
-                type="button"
-                aria-label="Previous month"
-                onClick={() => stepMonth(-1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.06] text-white/80 transition-colors hover:border-white/25 hover:bg-white/15 hover:text-white"
+          <AnimatePresence>
+            {isOpen && coords && (
+              <motion.dialog
+                key="date-picker-popover"
+                ref={popoverRef}
+                open
+                aria-label={ariaLabel}
+                initial={
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: coords.openAbove ? 6 : -6, scale: 0.97 }
+                }
+                animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+                exit={
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: coords.openAbove ? 6 : -6, scale: 0.97 }
+                }
+                transition={{ duration: reducedMotion ? 0.05 : 0.14 }}
+                style={{
+                  position: "fixed",
+                  top: coords.top,
+                  left: coords.left,
+                  width: coords.width,
+                  maxHeight: coords.maxHeight,
+                  backgroundColor: coords.surfaceBg,
+                }}
+                className="custom-scroll-area z-[90] m-0 overflow-y-auto rounded-2xl border border-white/20 p-3.5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-
-              <div className="flex items-center gap-1.5">
-                <span className="font-nav-manrope text-xs font-bold tracking-wide text-white">
-                  {MONTH_NAMES[viewMonthIndex]} {viewYear}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiTap();
-                    const today = parseIsoDate(todayIso);
-                    if (today) {
-                      setViewYear(today.year);
-                      setViewMonthIndex(today.monthIndex);
-                    }
-                  }}
-                  className="rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-mono-tech text-[9px] font-semibold text-[#fbcfe8] transition-colors hover:bg-white/15"
-                >
-                  Today
-                </button>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Next month"
-                onClick={() => stepMonth(1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.06] text-white/80 transition-colors hover:border-white/25 hover:bg-white/15 hover:text-white"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Weekday Labels */}
-            <div className="mb-1 grid grid-cols-7 text-center">
-              {WEEKDAYS.map((day) => (
-                <span
-                  key={day}
-                  className="py-1 font-mono-tech text-[10px] font-semibold text-white/45"
-                >
-                  {day}
-                </span>
-              ))}
-            </div>
-
-            {/* Calendar Days Grid */}
-            <div className="grid grid-cols-7 gap-0.5">
-              {cells.map((cell) => {
-                const isSelected = value === cell.iso;
-                return (
+                {/* Month / Year Navigation */}
+                <div className="mb-2.5 flex items-center justify-between gap-1">
                   <button
-                    key={cell.iso}
                     type="button"
-                    disabled={cell.isDisabled}
-                    onClick={() => selectDate(cell.iso)}
-                    className={`flex h-8 w-full items-center justify-center rounded-lg font-mono-tech text-[11px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#fbcfe8] ${
-                      isSelected
-                        ? "bg-[#fbcfe8] font-bold text-[#041814] shadow-[0_2px_10px_rgba(251,207,232,0.4)]"
-                        : cell.isDisabled
-                          ? "cursor-not-allowed text-white/20"
-                          : cell.inCurrentMonth
-                            ? cell.isToday
-                              ? "border border-[#fbcfe8]/55 bg-white/10 text-[#fbcfe8] hover:bg-white/20"
-                              : "text-white/90 hover:bg-white/14"
-                            : "text-white/32 hover:bg-white/8 hover:text-white/65"
-                    }`}
+                    aria-label="Previous month"
+                    onClick={() => stepMonth(-1)}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.06] text-white/80 transition-colors hover:border-white/25 hover:bg-white/15 hover:text-white"
                   >
-                    {cell.day}
+                    <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
-                );
-              })}
-            </div>
 
-            {/* Quick Presets Footer */}
-            {presets && presets.length > 0 && (
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/12 pt-2.5">
-                {presets.map((preset) => {
-                  const targetIso =
-                    preset.offsetDays === null ? "" : addDaysToTodayIso(preset.offsetDays);
-                  const isActivePreset = value === targetIso;
-                  return (
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-nav-manrope text-xs font-bold tracking-wide text-white">
+                      {MONTH_NAMES[viewMonthIndex]} {viewYear}
+                    </span>
                     <button
-                      key={preset.label}
                       type="button"
-                      onClick={() => selectDate(targetIso)}
-                      className={`rounded-lg border px-2 py-1 font-mono-tech text-[10px] font-semibold transition-colors ${
-                        isActivePreset
-                          ? "border-[#fbcfe8]/70 bg-[#fbcfe8]/20 text-[#fbcfe8]"
-                          : "border-white/12 bg-white/[0.05] text-white/75 hover:border-white/25 hover:bg-white/12 hover:text-white"
-                      }`}
+                      onClick={() => {
+                        playUiTap();
+                        const today = parseIsoDate(todayIso);
+                        if (today) {
+                          setViewYear(today.year);
+                          setViewMonthIndex(today.monthIndex);
+                        }
+                      }}
+                      className="rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-mono-tech text-[9px] font-semibold text-[#fbcfe8] transition-colors hover:bg-white/15"
                     >
-                      {preset.label}
+                      Today
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Next month"
+                    onClick={() => stepMonth(1)}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.06] text-white/80 transition-colors hover:border-white/25 hover:bg-white/15 hover:text-white"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Weekday Labels */}
+                <div className="mb-1 grid grid-cols-7 text-center">
+                  {WEEKDAYS.map((day) => (
+                    <span
+                      key={day}
+                      className="py-1 font-mono-tech text-[10px] font-semibold text-white/45"
+                    >
+                      {day}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Calendar Days Grid */}
+                <div className="grid grid-cols-7 gap-0.5">
+                  {cells.map((cell) => {
+                    const isSelected = value === cell.iso;
+                    return (
+                      <button
+                        key={cell.iso}
+                        type="button"
+                        disabled={cell.isDisabled}
+                        onClick={() => selectDate(cell.iso)}
+                        className={`flex h-8 w-full items-center justify-center rounded-lg font-mono-tech text-[11px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#fbcfe8] ${
+                          isSelected
+                            ? "bg-[#fbcfe8] font-bold text-[#041814] shadow-[0_2px_10px_rgba(251,207,232,0.4)]"
+                            : cell.isDisabled
+                              ? "cursor-not-allowed text-white/20"
+                              : cell.inCurrentMonth
+                                ? cell.isToday
+                                  ? "border border-[#fbcfe8]/55 bg-white/10 text-[#fbcfe8] hover:bg-white/20"
+                                  : "text-white/90 hover:bg-white/14"
+                                : "text-white/32 hover:bg-white/8 hover:text-white/65"
+                        }`}
+                      >
+                        {cell.day}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Presets Footer */}
+                {presets && presets.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/12 pt-2.5">
+                    {presets.map((preset) => {
+                      const targetIso =
+                        preset.offsetDays === null ? "" : addDaysToTodayIso(preset.offsetDays);
+                      const isActivePreset = value === targetIso;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => selectDate(targetIso)}
+                          className={`rounded-lg border px-2 py-1 font-mono-tech text-[10px] font-semibold transition-colors ${
+                            isActivePreset
+                              ? "border-[#fbcfe8]/70 bg-[#fbcfe8]/20 text-[#fbcfe8]"
+                              : "border-white/12 bg-white/[0.05] text-white/75 hover:border-white/25 hover:bg-white/12 hover:text-white"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </motion.dialog>
             )}
-          </dialog>,
+          </AnimatePresence>,
           document.body,
         )}
     </div>

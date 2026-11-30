@@ -85,6 +85,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   const [endsDate, setEndsDate] = useState(() => isoToCalendarDate(event.endsAtIso));
   const [showAmounts, setShowAmounts] = useState(event.settings.showAmounts);
   const [showGuardianField, setShowGuardianField] = useState(event.settings.showGuardianField);
+  const [soundsEnabled, setSoundsEnabled] = useState(event.settings.soundsEnabled);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [isSaving, setIsSaving] = useState(false);
@@ -102,7 +103,8 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     subtitleEn !== event.content.subtitle.en ||
     wallTitleEn !== event.content.wallTitle.en ||
     showAmounts !== event.settings.showAmounts ||
-    showGuardianField !== event.settings.showGuardianField;
+    showGuardianField !== event.settings.showGuardianField ||
+    soundsEnabled !== event.settings.soundsEnabled;
 
   const validateBeforeSave = (): boolean => {
     const parsed = adminEventFormSchema.safeParse({
@@ -158,6 +160,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
           ...event.settings,
           showAmounts,
           showGuardianField,
+          soundsEnabled,
         },
       },
       event.id || undefined,
@@ -181,6 +184,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     wallTitleEn,
     showAmounts,
     showGuardianField,
+    soundsEnabled,
     event,
     refreshPublicEventState,
     onUpdated,
@@ -197,6 +201,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     setEndsDate(isoToCalendarDate(event.endsAtIso));
     setShowAmounts(event.settings.showAmounts);
     setShowGuardianField(event.settings.showGuardianField);
+    setSoundsEnabled(event.settings.soundsEnabled);
     setFieldErrors({});
     setConfirmAction(null);
     toast({ message: "Unsaved event settings discarded.", variant: "info" });
@@ -362,7 +367,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
             </FormField>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 pt-1 @xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 pt-1 @xl:grid-cols-2 @3xl:grid-cols-3">
             <SwitchRow
               title="Show ₱ on Wall"
               description="Display cash prize amounts on the public board"
@@ -375,6 +380,14 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
               description="Show optional guardian name input on guest registration"
               checked={showGuardianField}
               onChange={setShowGuardianField}
+            />
+
+            <SwitchRow
+              title="Wheel Audio & Fanfare"
+              description="Play peg ticks and win celebration sound effects"
+              checked={soundsEnabled}
+              onChange={setSoundsEnabled}
+              className="@xl:col-span-2 @3xl:col-span-1"
             />
           </div>
 

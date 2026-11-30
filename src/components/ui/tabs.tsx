@@ -1,8 +1,10 @@
 "use client";
 
 import { playUiTap } from "@/lib/audio/sound-effects";
+import { useReducedMotion } from "@/lib/perf/quality-tier";
 import type { LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 export interface SegmentedTabItem<T extends string = string> {
   id: T;
@@ -30,6 +32,8 @@ export function SegmentedTabs<T extends string = string>({
   ariaLabel = "Filter tabs",
   className,
 }: SegmentedTabsProps<T>) {
+  const reducedMotion = useReducedMotion();
+  const tabGroupId = useId();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [overflowState, setOverflowState] = useState({ left: false, right: false });
 
@@ -81,17 +85,27 @@ export function SegmentedTabs<T extends string = string>({
                 playUiTap();
                 onChange(item.id);
               }}
-              className={`font-nav-manrope inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold tracking-wide transition-all duration-150 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none sm:px-3.5 sm:text-xs ${
-                isActive
-                  ? "bg-[#fbcfe8] text-[#011d17] shadow-xs"
-                  : "text-white/75 hover:bg-white/10 hover:text-white"
+              className={`font-nav-manrope relative inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold tracking-wide transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none sm:px-3.5 sm:text-xs ${
+                isActive ? "text-[#011d17]" : "text-white/75 hover:bg-white/10 hover:text-white"
               }`}
             >
-              {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-              <span>{item.label}</span>
+              {isActive && (
+                <motion.span
+                  layoutId={`segmented-tab-pill-${tabGroupId}`}
+                  transition={
+                    reducedMotion
+                      ? { duration: 0.01 }
+                      : { type: "spring", stiffness: 500, damping: 36, mass: 0.65 }
+                  }
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full bg-[#fbcfe8] shadow-xs"
+                />
+              )}
+              {Icon && <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              <span className="relative z-10">{item.label}</span>
               {item.count !== undefined && (
                 <span
-                  className={`rounded-full px-1.5 py-0.2 font-mono-tech text-[10px] font-bold ${
+                  className={`relative z-10 rounded-full px-1.5 py-0.2 font-mono-tech text-[10px] font-bold transition-colors ${
                     isActive ? "bg-[#011d17] text-[#fbcfe8]" : "bg-white/12 text-[#fbcfe8]"
                   }`}
                 >

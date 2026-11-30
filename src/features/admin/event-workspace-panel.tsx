@@ -10,9 +10,19 @@ import { EventWheelPrizesTab } from "@/features/admin/event-wheel-prizes-tab";
 import { InvitesQrPanel } from "@/features/admin/invites-qr-panel";
 import { ParticipantsPayoutPanel } from "@/features/admin/participants-payout-panel";
 import { formatPesos } from "@/lib/format";
+import { useReducedMotion } from "@/lib/perf/quality-tier";
 import { ArrowLeft, CalendarRange, Plus } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useRef } from "react";
 
 export type EventWorkspaceTab = "wheel" | "invites" | "payouts" | "settings";
+
+const SUB_TAB_ORDER: Record<EventWorkspaceTab, number> = {
+  wheel: 0,
+  invites: 1,
+  payouts: 2,
+  settings: 3,
+};
 
 interface EventWorkspacePanelProps {
   snapshot: AdminDashboardSnapshot;
@@ -43,6 +53,11 @@ export function EventWorkspacePanel({
   onCreateNewEvent,
   onUpdated,
 }: EventWorkspacePanelProps) {
+  const reducedMotion = useReducedMotion();
+  const prevTabRef = useRef<EventWorkspaceTab>(activeSubTab);
+  const slideDir = SUB_TAB_ORDER[activeSubTab] >= SUB_TAB_ORDER[prevTabRef.current] ? 1 : -1;
+  prevTabRef.current = activeSubTab;
+
   const { event, events, prizes, invites, participants } = snapshot;
   const activeWedgesCount = prizes.filter((p) => p.isActive).length;
   const pendingPayoutsCount = participants.filter((p) => p.payoutStatus === "pending").length;
@@ -132,52 +147,59 @@ export function EventWorkspacePanel({
         />
       </div>
 
-      {/* Active Event Inner Module */}
-      <div
-        className={`w-full ${
-          activeSubTab === "wheel" || activeSubTab === "invites"
-            ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
-            : ""
-        }`}
-      >
-        {activeSubTab === "wheel" && (
-          <EventWheelPrizesTab
-            key={`wheel-${event.id || "blank"}`}
-            event={event}
-            prizes={prizes}
-            onUpdated={onUpdated}
-          />
-        )}
+      {/* Active Event Inner Module (Smooth Directional Sideways Transition) */}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={`${event.id || "blank"}-${activeSubTab}`}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, x: slideDir * 16 }}
+          animate={reducedMotion ? { opacity: 1 } : { opacity: 1, x: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: slideDir * -12 }}
+          transition={{ duration: reducedMotion ? 0.05 : 0.17, ease: [0.22, 1, 0.36, 1] }}
+          className={`w-full ${
+            activeSubTab === "wheel" || activeSubTab === "invites"
+              ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
+              : ""
+          }`}
+        >
+          {activeSubTab === "wheel" && (
+            <EventWheelPrizesTab
+              key={`wheel-${event.id || "blank"}`}
+              event={event}
+              prizes={prizes}
+              onUpdated={onUpdated}
+            />
+          )}
 
-        {activeSubTab === "invites" && (
-          <InvitesQrPanel
-            key={`invites-${event.id || "blank"}`}
-            invites={invites}
-            eventId={event.id}
-            eventTitle={event.content.title.en || "Spin the Wheel"}
-            globalSearch={globalSearch}
-            onUpdated={onUpdated}
-          />
-        )}
+          {activeSubTab === "invites" && (
+            <InvitesQrPanel
+              key={`invites-${event.id || "blank"}`}
+              invites={invites}
+              eventId={event.id}
+              eventTitle={event.content.title.en || "Spin the Wheel"}
+              globalSearch={globalSearch}
+              onUpdated={onUpdated}
+            />
+          )}
 
-        {activeSubTab === "payouts" && (
-          <ParticipantsPayoutPanel
-            key={`payouts-${event.id || "blank"}`}
-            participants={participants}
-            eventTitle={event.content.title.en || "event"}
-            globalSearch={globalSearch}
-            onUpdated={onUpdated}
-          />
-        )}
+          {activeSubTab === "payouts" && (
+            <ParticipantsPayoutPanel
+              key={`payouts-${event.id || "blank"}`}
+              participants={participants}
+              eventTitle={event.content.title.en || "event"}
+              globalSearch={globalSearch}
+              onUpdated={onUpdated}
+            />
+          )}
 
-        {activeSubTab === "settings" && (
-          <EventSettingsTab
-            key={`settings-${event.id || "blank"}`}
-            event={event}
-            onUpdated={onUpdated}
-          />
-        )}
-      </div>
+          {activeSubTab === "settings" && (
+            <EventSettingsTab
+              key={`settings-${event.id || "blank"}`}
+              event={event}
+              onUpdated={onUpdated}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
