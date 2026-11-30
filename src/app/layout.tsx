@@ -5,44 +5,11 @@ import { StageDirectorProvider } from "@/features/spin/stage-director-context";
 import { I18nProvider } from "@/lib/i18n/context";
 import { QualityTierProvider } from "@/lib/perf/quality-tier";
 import type { Metadata, Viewport } from "next";
-import { Galada, Inter, JetBrains_Mono, Manrope, Outfit } from "next/font/google";
 import type { ReactNode } from "react";
 import "@/styles/tokens.css";
 
-const fontMain = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const fontHeading = Galada({
-  subsets: ["latin"],
-  weight: ["400"],
-  variable: "--font-heading",
-  display: "swap",
-});
-
-const fontNav = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-nav",
-  display: "swap",
-});
-
-const fontDisplay = Outfit({
-  subsets: ["latin"],
-  weight: ["400", "600", "700", "900"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-const fontMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-mono",
-  display: "swap",
-});
+const GOOGLE_FONTS_STYLESHEET =
+  "https://fonts.googleapis.com/css2?family=Galada&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;600;700;900&display=swap";
 
 export const metadata: Metadata = {
   title: "Spin the Wheel — Interactive 3D Prize Platform",
@@ -61,10 +28,12 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html
-      lang="en"
-      className={`${fontMain.variable} ${fontHeading.variable} ${fontNav.variable} ${fontDisplay.variable} ${fontMono.variable}`}
-    >
+    <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="stylesheet" href={GOOGLE_FONTS_STYLESHEET} />
+      </head>
       <body className="h-dvh w-full overflow-hidden font-sans antialiased selection:bg-[#fbcfe8] selection:text-[#011d17]">
         <QualityTierProvider>
           <I18nProvider>

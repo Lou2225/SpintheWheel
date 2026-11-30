@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 :root {
+  /* Typography CSS Variables (Google Fonts stylesheet in RootLayout) */
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-heading: "Galada", Georgia, serif;
+  --font-nav: "Manrope", "Inter", system-ui, sans-serif;
+  --font-display: "Outfit", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
   /* Time-of-Day Dynamic Radial Background Variables */
   --bg-inner: #0b8a78;
   --bg-mid: #044e3b;
