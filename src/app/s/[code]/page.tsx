@@ -6,5 +6,6 @@ interface InviteSpinPageProps {
 
 export default async function InviteSpinPage({ params }: InviteSpinPageProps) {
   const { code } = await params;
-  return <LandingHero inviteCode={code.toUpperCase()} />;
+  const decoded = decodeURIComponent(code).trim().toUpperCase();
+  return <LandingHero inviteCode={decoded} />;
 }

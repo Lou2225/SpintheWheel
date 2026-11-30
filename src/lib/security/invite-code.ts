@@ -15,12 +15,17 @@ export function normalizeInviteCode(rawCode: string): string {
 }
 
 /**
- * Formats an invite code as `XXXX-XXXX` for display and printable QR cards.
+ * Formats an invite code as `XXXX-XXXX` (8-char) or `XXXXX-XXXXX` (10-char)
+ * for display and printable QR pass cards.
  */
 export function formatInviteCode(rawCode: string): string {
   const clean = normalizeInviteCode(rawCode);
   if (clean.length <= 4) {
     return clean;
+  }
+  if (clean.length >= 10) {
+    const mid = Math.floor(clean.length / 2);
+    return `${clean.slice(0, mid)}-${clean.slice(mid)}`;
   }
   return `${clean.slice(0, 4)}-${clean.slice(4)}`;
 }

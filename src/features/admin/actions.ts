@@ -23,8 +23,11 @@ import { checkServerRateLimit } from "@/lib/security/rate-limit";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   repoCreateAdminInvite,
+  repoCreateAdminInvitesBulk,
+  repoDeleteAdminInvite,
   repoEditAdminParticipantDetails,
   repoGetAdminDashboardSnapshot,
+  repoRegenerateAdminInvite,
   repoSaveAdminPrizePool,
   repoUpdateAdminEventConfig,
   repoUpdateAdminInviteStatus,
@@ -319,6 +322,63 @@ export async function createAdminInviteAction(payload: {
   } catch {
     return { ok: false, error: "Unable to create invite code. Please try again." };
   }
+}
+
+export async function createAdminInvitesBulkAction(payload: {
+  recipients: string[];
+  expiresAtIso: string | null;
+}): Promise<{ ok: true; data: InviteRecord[] } | { ok: false; error: string }> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) {
+    return auth;
+  }
+
+  const cleanNames = payload.recipients.map((name) => name.trim()).filter(Boolean);
+  if (cleanNames.length === 0) {
+    return { ok: false, error: "Please enter at least one recipient name." };
+  }
+  if (cleanNames.length > 50) {
+    return { ok: false, error: "You can generate up to 50 invite links per batch." };
+  }
+
+  try {
+    const created = await repoCreateAdminInvitesBulk(
+      { recipients: cleanNames, expiresAtIso: payload.expiresAtIso },
+      auth.actorId,
+    );
+    return { ok: true, data: created };
+  } catch {
+    return { ok: false, error: "Unable to generate bulk invites. Please try again." };
+  }
+}
+
+export async function regenerateAdminInviteAction(
+  inviteId: string,
+): Promise<{ ok: true; data: InviteRecord } | { ok: false; error: string }> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) {
+    return auth;
+  }
+
+  const regenerated = await repoRegenerateAdminInvite(inviteId, auth.actorId);
+  if (!regenerated) {
+    return {
+      ok: false,
+      error: "Unable to regenerate this invite. Used invites cannot be regenerated.",
+    };
+  }
+  return { ok: true, data: regenerated };
+}
+
+export async function deleteAdminInviteAction(
+  inviteId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) {
+    return auth;
+  }
+
+  return repoDeleteAdminInvite(inviteId, auth.actorId);
 }
 
 export async function updateAdminInviteStatusAction(payload: {

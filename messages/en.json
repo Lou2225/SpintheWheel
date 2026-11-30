@@ -61,12 +61,20 @@
     "emptyState": "No spins recorded yet."
   },
   "invite": {
+    "gateBadge": "Invite-Only Event",
+    "gateTitle": "Enter Your Invite Code",
+    "gateSubtitle": "Have a personal link or QR pass? Paste your invite code below to unlock your one-time spin.",
+    "codeLabel": "Personal Invite Code",
+    "codePlaceholder": "e.g. K7QX2-9M4NP",
+    "enterCta": "Unlock My Spin",
+    "codeRequiredError": "Please enter the invite code from your link or QR pass.",
+    "tryAnotherCodeCta": "Enter Another Code",
     "expiredTitle": "This invite link has expired",
     "expiredBody": "Please contact the event organizer to request an extended or replacement link.",
     "revokedTitle": "This invite link is no longer active",
     "revokedBody": "This invitation was deactivated by the event organizer. You can still view the public Winners Board below.",
     "invalidTitle": "Invite link not found",
     "invalidBody": "Please verify your invite URL or scan your QR code again.",
-    "openPreviewCta": "Open Main Stage"
+    "openPreviewCta": "Enter Another Code"
   }
 }

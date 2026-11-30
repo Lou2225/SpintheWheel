@@ -1,5 +1,5 @@
-import { LandingHero } from "@/features/entry/landing-hero";
+import { InviteCodeGate } from "@/features/entry/invite-code-gate";
 
 export default function HomePage() {
-  return <LandingHero />;
+  return <InviteCodeGate />;
 }

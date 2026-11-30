@@ -61,12 +61,20 @@
     "emptyState": "Wala pang naitatalang spin."
   },
   "invite": {
+    "gateBadge": "Para sa May Imbitasyon",
+    "gateTitle": "Ilagay ang Iyong Invite Code",
+    "gateSubtitle": "May personal na link o QR pass ka ba? Ilagay ang iyong invite code sa ibaba para mabuksan ang iyong one-time spin.",
+    "codeLabel": "Personal na Invite Code",
+    "codePlaceholder": "hal. K7QX2-9M4NP",
+    "enterCta": "Buksan ang Aking Spin",
+    "codeRequiredError": "Pakilagay ang invite code mula sa iyong link o QR pass.",
+    "tryAnotherCodeCta": "Maglagay ng Ibang Code",
     "expiredTitle": "Nag-expire na ang invite link na ito",
     "expiredBody": "Makipag-ugnayan sa event organizer para ma-extend o mabigyan ng bagong link.",
     "revokedTitle": "Hindi na aktibo ang invite link na ito",
     "revokedBody": "Na-deactivate na ng event organizer ang imbitasyong ito. Maaari mo pa ring tingnan ang Winners Board sa ibaba.",
     "invalidTitle": "Hindi mahanap ang invite link",
     "invalidBody": "Pakisuri muli ang iyong invite link o i-scan ulit ang QR code.",
-    "openPreviewCta": "Buksan ang Main Stage"
+    "openPreviewCta": "Maglagay ng Ibang Code"
   }
 }

@@ -10,11 +10,14 @@ import {
   type PrizeTierItem,
   type PublicWallEntry,
   createAdminInvite,
+  createAdminInvitesBulk,
+  deleteAdminInvite,
   editAdminParticipantDetails,
   executeServerAuthoritativeSpin,
   getAdminDashboardSnapshot,
   getPublicEventState,
   getServerWallEntries,
+  regenerateAdminInvite,
   resolveInviteAccess,
   saveAdminPrizePool,
   updateAdminEventConfig,
@@ -830,6 +833,7 @@ export async function repoGetAdminDashboardSnapshot(): Promise<{
     nicknameHint: inv.nickname_hint ?? "Guest Invitee",
     status: inv.status,
     expiresAtIso: inv.expires_at,
+    firstOpenedAtIso: inv.first_opened_at,
     usedAtIso: inv.used_at,
     createdAtIso: inv.created_at,
   }));
@@ -1191,9 +1195,210 @@ export async function repoCreateAdminInvite(
     nicknameHint: nickname,
     status: inserted.status,
     expiresAtIso: inserted.expires_at,
+    firstOpenedAtIso: null,
     usedAtIso: inserted.used_at,
     createdAtIso: inserted.created_at,
   };
+}
+
+export async function repoCreateAdminInvitesBulk(
+  params: { recipients: readonly string[]; expiresAtIso: string | null },
+  actorId: string | null,
+): Promise<InviteRecord[]> {
+  if (!isSupabaseConfigured()) {
+    return createAdminInvitesBulk(params);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return createAdminInvitesBulk(params);
+  }
+
+  const cleanNames = params.recipients
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .slice(0, 50);
+  if (cleanNames.length === 0) {
+    return [];
+  }
+
+  const { row: eventRow } = await ensureActiveEventRow(service);
+
+  const prepared = cleanNames.map((nickname) => {
+    const rawCode = generateInviteCode(10);
+    return {
+      nickname,
+      rawCode,
+      normalized: normalizeInviteCode(rawCode),
+      hashed: hashInviteCode(rawCode),
+      codeHint: maskInviteCode(rawCode),
+    };
+  });
+
+  const { data: insertedRows, error } = await service
+    .from("invites")
+    .insert(
+      prepared.map((item) => ({
+        event_id: eventRow.id,
+        code_hash: item.hashed,
+        code_hint: item.codeHint,
+        nickname_hint: item.nickname,
+        status: "unused",
+        expires_at: params.expiresAtIso,
+      })),
+    )
+    .select("id, code_hash, status, expires_at, first_opened_at, used_at, created_at");
+
+  if (error || !insertedRows) {
+    throw new Error(error?.message ?? "Failed to create bulk invites.");
+  }
+
+  const preparedByHash = new Map(prepared.map((p) => [p.hashed, p]));
+  const records: InviteRecord[] = (
+    insertedRows as {
+      id: string;
+      code_hash: string;
+      status: "unused" | "used" | "revoked";
+      expires_at: string | null;
+      first_opened_at: string | null;
+      used_at: string | null;
+      created_at: string;
+    }[]
+  ).map((row) => {
+    const orig = preparedByHash.get(row.code_hash);
+    return {
+      id: row.id,
+      codeDisplay: orig?.rawCode ?? `${row.code_hash.slice(0, 4).toUpperCase()}-••••`,
+      codeNormalized: orig?.normalized ?? row.code_hash.slice(0, 8).toUpperCase(),
+      codeHash: row.code_hash,
+      nicknameHint: orig?.nickname ?? "Guest Invitee",
+      status: row.status,
+      expiresAtIso: row.expires_at,
+      firstOpenedAtIso: row.first_opened_at,
+      usedAtIso: row.used_at,
+      createdAtIso: row.created_at,
+    };
+  });
+
+  await writeAuditLog(
+    service,
+    actorId,
+    "invite_bulk_generated",
+    `Generated ${records.length} one-time invites in bulk`,
+    { event_id: eventRow.id, count: records.length },
+  );
+
+  return records;
+}
+
+export async function repoRegenerateAdminInvite(
+  inviteId: string,
+  actorId: string | null,
+): Promise<InviteRecord | null> {
+  if (!isSupabaseConfigured()) {
+    return regenerateAdminInvite(inviteId);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return regenerateAdminInvite(inviteId);
+  }
+
+  const { data: existing } = await service
+    .from("invites")
+    .select("id, nickname_hint, status, expires_at, used_at, created_at")
+    .eq("id", inviteId)
+    .maybeSingle();
+
+  if (!existing || existing.status === "used") {
+    return null;
+  }
+
+  const rawCode = generateInviteCode(10);
+  const normalized = normalizeInviteCode(rawCode);
+  const hashed = hashInviteCode(rawCode);
+  const codeHint = maskInviteCode(rawCode);
+
+  const { data: updated, error } = await service
+    .from("invites")
+    .update({
+      code_hash: hashed,
+      code_hint: codeHint,
+      status: "unused",
+      first_opened_at: null,
+    })
+    .eq("id", inviteId)
+    .select("id, nickname_hint, status, expires_at, first_opened_at, used_at, created_at")
+    .single();
+
+  if (error || !updated) {
+    return null;
+  }
+
+  await writeAuditLog(
+    service,
+    actorId,
+    "invite_regenerated",
+    `Regenerated invite link ${codeHint} for '${updated.nickname_hint ?? "Guest"}'`,
+    { invite_id: updated.id, code_hint: codeHint },
+  );
+
+  return {
+    id: updated.id,
+    codeDisplay: rawCode,
+    codeNormalized: normalized,
+    codeHash: hashed,
+    nicknameHint: updated.nickname_hint ?? "Guest Invitee",
+    status: updated.status,
+    expiresAtIso: updated.expires_at,
+    firstOpenedAtIso: updated.first_opened_at,
+    usedAtIso: updated.used_at,
+    createdAtIso: updated.created_at,
+  };
+}
+
+export async function repoDeleteAdminInvite(
+  inviteId: string,
+  actorId: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured()) {
+    const deleted = deleteAdminInvite(inviteId);
+    return deleted ? { ok: true } : { ok: false, error: "Only unused invites can be deleted." };
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    const deleted = deleteAdminInvite(inviteId);
+    return deleted ? { ok: true } : { ok: false, error: "Only unused invites can be deleted." };
+  }
+
+  const { data: existing } = await service
+    .from("invites")
+    .select("id, code_hint, nickname_hint, status")
+    .eq("id", inviteId)
+    .maybeSingle();
+
+  if (!existing) {
+    return { ok: false, error: "Invite record not found." };
+  }
+  if (existing.status === "used") {
+    return { ok: false, error: "Used invites cannot be deleted to preserve spin audit integrity." };
+  }
+
+  const { error } = await service.from("invites").delete().eq("id", inviteId);
+  if (error) {
+    return {
+      ok: false,
+      error: "This invite is linked to a participant record and cannot be deleted.",
+    };
+  }
+
+  await writeAuditLog(
+    service,
+    actorId,
+    "invite_deleted",
+    `Deleted unused invite ${existing.code_hint ?? inviteId.slice(0, 8)} (${existing.nickname_hint ?? "Guest"})`,
+    { invite_id: inviteId, code_hint: existing.code_hint },
+  );
+
+  return { ok: true };
 }
 
 export async function repoUpdateAdminInviteStatus(
@@ -1237,7 +1442,9 @@ export async function repoUpdateAdminInviteStatus(
     .from("invites")
     .update(patch)
     .eq("id", params.inviteId)
-    .select("id, code_hash, code_hint, nickname_hint, status, expires_at, used_at, created_at")
+    .select(
+      "id, code_hash, code_hint, nickname_hint, status, expires_at, first_opened_at, used_at, created_at",
+    )
     .single();
 
   if (!updated) {
@@ -1261,6 +1468,7 @@ export async function repoUpdateAdminInviteStatus(
     nicknameHint: updated.nickname_hint ?? "Guest Invitee",
     status: updated.status,
     expiresAtIso: updated.expires_at,
+    firstOpenedAtIso: updated.first_opened_at ?? null,
     usedAtIso: updated.used_at,
     createdAtIso: updated.created_at,
   };

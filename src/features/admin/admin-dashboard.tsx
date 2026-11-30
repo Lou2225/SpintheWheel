@@ -22,7 +22,7 @@ import {
 import { AdminPreloader } from "@/features/admin/admin-preloader";
 import { AnalyticsPanel } from "@/features/admin/analytics-panel";
 import { EventPrizesPanel } from "@/features/admin/event-prizes-panel";
-import { InvitesQrPanel } from "@/features/admin/invites-qr-panel";
+import { INVITE_SESSION_CODES_KEY, InvitesQrPanel } from "@/features/admin/invites-qr-panel";
 import { ParticipantsPayoutPanel } from "@/features/admin/participants-payout-panel";
 import { SettingsSecurityPanel } from "@/features/admin/settings-security-panel";
 import { playUiTap } from "@/lib/audio/sound-effects";
@@ -351,6 +351,11 @@ export function AdminDashboard() {
     setIsLockConfirmOpen(false);
     await signOutAdminAction();
     broadcastAdminAuthEvent("signed-out");
+    try {
+      window.sessionStorage.removeItem(INVITE_SESSION_CODES_KEY);
+    } catch {
+      // Ignore sessionStorage errors
+    }
     lastSnapshotJsonRef.current = "";
     setIsUnlocked(false);
     setSnapshot(null);
@@ -745,6 +750,7 @@ export function AdminDashboard() {
               {activeTab === "invites" && (
                 <InvitesQrPanel
                   invites={snapshot.invites}
+                  eventTitle={snapshot.event.content.title.en}
                   globalSearch={globalSearch}
                   onUpdated={loadSnapshot}
                 />

@@ -22,6 +22,7 @@ describe("Invite Code Security (src/lib/security/invite-code.ts)", () => {
   it("normalizes and formats codes consistently regardless of spaces or lowercase", () => {
     expect(normalizeInviteCode(" k7qx - 9m2p ")).toBe("K7QX9M2P");
     expect(formatInviteCode("k7qx9m2p")).toBe("K7QX-9M2P");
+    expect(formatInviteCode("k7qx29m4np")).toBe("K7QX2-9M4NP");
   });
 
   it("produces deterministic SHA-256 hex hashes for storage", () => {

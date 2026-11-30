@@ -47,6 +47,7 @@ export interface InviteRecord {
   nicknameHint: string;
   status: "unused" | "used" | "revoked";
   expiresAtIso: string | null;
+  firstOpenedAtIso?: string | null;
   usedAtIso: string | null;
   createdAtIso: string;
 }
@@ -963,6 +964,7 @@ export function createAdminInvite(params: {
     nicknameHint: params.nicknameHint.trim() || "Guest Invitee",
     status: "unused",
     expiresAtIso: params.expiresAtIso,
+    firstOpenedAtIso: null,
     usedAtIso: null,
     createdAtIso: new Date().toISOString(),
   };
@@ -974,6 +976,78 @@ export function createAdminInvite(params: {
     `Generated invite ${record.codeDisplay} for '${record.nicknameHint}'`,
   );
   return record;
+}
+
+export function createAdminInvitesBulk(params: {
+  recipients: readonly string[];
+  expiresAtIso: string | null;
+}): InviteRecord[] {
+  const created: InviteRecord[] = [];
+  for (const rawName of params.recipients) {
+    const cleanName = rawName.trim();
+    if (!cleanName) continue;
+    const rawCode = generateInviteCode(10);
+    const normalized = normalizeInviteCode(rawCode);
+    const record: InviteRecord = {
+      id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      codeDisplay: rawCode,
+      codeNormalized: normalized,
+      codeHash: hashInviteCode(rawCode),
+      nicknameHint: cleanName,
+      status: "unused",
+      expiresAtIso: params.expiresAtIso,
+      firstOpenedAtIso: null,
+      usedAtIso: null,
+      createdAtIso: new Date().toISOString(),
+    };
+    inviteRecords = [record, ...inviteRecords];
+    created.push(record);
+  }
+  if (created.length > 0) {
+    appendAuditLog("invite_bulk_generated", `Generated ${created.length} one-time invites in bulk`);
+  }
+  return created;
+}
+
+export function regenerateAdminInvite(inviteId: string): InviteRecord | null {
+  let regenerated: InviteRecord | null = null;
+  inviteRecords = inviteRecords.map((inv) => {
+    if (inv.id !== inviteId || inv.status === "used") {
+      return inv;
+    }
+    const rawCode = generateInviteCode(10);
+    regenerated = {
+      ...inv,
+      codeDisplay: rawCode,
+      codeNormalized: normalizeInviteCode(rawCode),
+      codeHash: hashInviteCode(rawCode),
+      status: "unused",
+      firstOpenedAtIso: null,
+    };
+    return regenerated;
+  });
+
+  if (regenerated) {
+    const rec = regenerated as InviteRecord;
+    appendAuditLog(
+      "invite_regenerated",
+      `Regenerated invite link for '${rec.nicknameHint}' (${rec.codeDisplay})`,
+    );
+  }
+  return regenerated;
+}
+
+export function deleteAdminInvite(inviteId: string): boolean {
+  const target = inviteRecords.find((inv) => inv.id === inviteId);
+  if (!target || target.status === "used") {
+    return false;
+  }
+  inviteRecords = inviteRecords.filter((inv) => inv.id !== inviteId);
+  appendAuditLog(
+    "invite_deleted",
+    `Deleted unused invite ${target.codeDisplay} (${target.nicknameHint})`,
+  );
+  return true;
 }
 
 export function updateAdminInviteStatus(params: {

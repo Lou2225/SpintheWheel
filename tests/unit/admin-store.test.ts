@@ -1,9 +1,12 @@
 import {
   createAdminInvite,
+  createAdminInvitesBulk,
+  deleteAdminInvite,
   executeServerAuthoritativeSpin,
   getAdminDashboardSnapshot,
   getPublicEventState,
   getServerWallEntries,
+  regenerateAdminInvite,
   resolveInviteAccess,
   updateAdminEventConfig,
   updateAdminInviteStatus,
@@ -152,5 +155,37 @@ describe("Admin Dashboard Store & Privacy Rules (src/features/spin/server-store.
     // 6. Unknown invite returns not_found
     const unknownAccess = resolveInviteAccess("ZZZZ-9999");
     expect(unknownAccess.state).toBe("not_found");
+  });
+
+  it("supports bulk invite creation, secure hash regeneration, and unused-only deletion", () => {
+    const batch = createAdminInvitesBulk({
+      recipients: ["Ate Mia", "  ", "Kuya Josh"],
+      expiresAtIso: "2026-12-31T15:59:59.000Z",
+    });
+    expect(batch).toHaveLength(2);
+    expect(batch[0]?.codeHash).not.toBe(batch[1]?.codeHash);
+
+    const first = batch[0];
+    expect(first).toBeDefined();
+    if (!first) return;
+
+    const oldHash = first.codeHash;
+    const oldCode = first.codeDisplay;
+    const regenerated = regenerateAdminInvite(first.id);
+    expect(regenerated).not.toBeNull();
+    expect(regenerated?.codeHash).not.toBe(oldHash);
+    expect(regenerated?.codeDisplay).not.toBe(oldCode);
+    expect(regenerated?.status).toBe("unused");
+
+    // Unused invites can be deleted
+    expect(deleteAdminInvite(first.id)).toBe(true);
+
+    // Used invites cannot be regenerated or deleted
+    const snap = getAdminDashboardSnapshot();
+    const usedInvite = snap.invites.find((inv) => inv.status === "used");
+    if (usedInvite) {
+      expect(regenerateAdminInvite(usedInvite.id)).toBeNull();
+      expect(deleteAdminInvite(usedInvite.id)).toBe(false);
+    }
   });
 });
