@@ -98,7 +98,9 @@ export function Modal({
                     <h2 className="truncate text-base font-extrabold tracking-tight text-white">
                       {title}
                     </h2>
-                    {subtitle && <p className="truncate text-xs text-white/60">{subtitle}</p>}
+                    {subtitle && (
+                      <p className="mt-0.5 text-xs leading-snug text-white/60">{subtitle}</p>
+                    )}
                   </div>
                 )}
               </div>
@@ -122,7 +124,9 @@ export function Modal({
 
             {/* Optional Modal Footer */}
             {footer && (
-              <div className="relative z-10 mt-5 border-t border-white/10 pt-4">{footer}</div>
+              <div className="relative z-10 mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-white/10 pt-4">
+                {footer}
+              </div>
             )}
           </motion.dialog>
         </motion.div>
