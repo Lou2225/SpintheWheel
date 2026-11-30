@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { type DropdownOption, DropdownSelect } from "@/components/ui/dropdown";
 import { FloatingBottomNav } from "@/components/ui/floating-bottom-nav";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -21,10 +22,13 @@ import {
 } from "@/features/admin/actions";
 import { AdminPreloader } from "@/features/admin/admin-preloader";
 import { AnalyticsPanel } from "@/features/admin/analytics-panel";
+import { CreateEventModal } from "@/features/admin/create-event-modal";
+import { EventHistoryModal } from "@/features/admin/event-history-modal";
 import { EventPrizesPanel } from "@/features/admin/event-prizes-panel";
 import { INVITE_SESSION_CODES_KEY, InvitesQrPanel } from "@/features/admin/invites-qr-panel";
 import { ParticipantsPayoutPanel } from "@/features/admin/participants-payout-panel";
 import { SettingsSecurityPanel } from "@/features/admin/settings-security-panel";
+import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
 import type { AdminAuthMode } from "@/lib/security/admin-session";
@@ -32,9 +36,12 @@ import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
 import {
   ArrowLeft,
   BarChart3,
+  CalendarRange,
+  History,
   KeyRound,
   Lock,
   Mail,
+  Plus,
   QrCode,
   Settings,
   ShieldCheck,
@@ -48,6 +55,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 type AdminTab = "analytics" | "event-prizes" | "invites" | "participants" | "settings";
 
 const CMS_THEME_STORAGE_KEY = "stw_cms_flavor_theme";
+const SELECTED_EVENT_STORAGE_KEY = "stw_admin_selected_event_id";
 const ADMIN_AUTH_CHANNEL = "stw-admin-auth";
 const ADMIN_AUTH_SYNC_KEY = "stw_admin_auth_sync";
 
@@ -97,12 +105,27 @@ export function AdminDashboard() {
   const [globalSearch, setGlobalSearch] = useState("");
   const [isBlueTheme, setIsBlueTheme] = useState(false);
   const [isLockConfirmOpen, setIsLockConfirmOpen] = useState(false);
+  const [isCreateEventOpen, setIsCreateEventOpen] = useState(false);
+  const [isEventHistoryOpen, setIsEventHistoryOpen] = useState(false);
+  const [selectedEventId, setSelectedEventId] = useState<string | undefined>(undefined);
+  const selectedEventIdRef = useRef<string | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
   const lastSnapshotJsonRef = useRef<string>("");
 
-  const loadSnapshot = useCallback(async () => {
-    const res = await fetchAdminDashboardAction();
+  const loadSnapshot = useCallback(async (overrideEventId?: string) => {
+    const targetId = overrideEventId ?? selectedEventIdRef.current;
+    const res = await fetchAdminDashboardAction(targetId);
     if (res.ok) {
+      const resolvedId = res.data.event.id || undefined;
+      if (resolvedId && resolvedId !== selectedEventIdRef.current) {
+        selectedEventIdRef.current = resolvedId;
+        setSelectedEventId(resolvedId);
+        try {
+          window.sessionStorage.setItem(SELECTED_EVENT_STORAGE_KEY, resolvedId);
+        } catch {
+          // Ignore storage errors
+        }
+      }
       const nextJson = JSON.stringify(res.data);
       if (nextJson !== lastSnapshotJsonRef.current) {
         lastSnapshotJsonRef.current = nextJson;
@@ -116,11 +139,40 @@ export function AdminDashboard() {
     setSnapshot(null);
   }, []);
 
+  const handleSelectEvent = useCallback(
+    async (eventId: string) => {
+      playUiTap();
+      selectedEventIdRef.current = eventId;
+      setSelectedEventId(eventId);
+      try {
+        window.sessionStorage.setItem(SELECTED_EVENT_STORAGE_KEY, eventId);
+      } catch {
+        // Ignore storage errors
+      }
+      lastSnapshotJsonRef.current = "";
+      await loadSnapshot(eventId);
+    },
+    [loadSnapshot],
+  );
+
+  const handleEventCreated = useCallback(
+    async (created: DynamicEventConfig) => {
+      await handleSelectEvent(created.id);
+      toast(`Created event "${created.content.title.en}". Ready to configure wedges & invites!`);
+    },
+    [handleSelectEvent, toast],
+  );
+
   useEffect(() => {
     try {
       const savedTheme = window.localStorage.getItem(CMS_THEME_STORAGE_KEY);
       if (savedTheme === "blue") {
         setIsBlueTheme(true);
+      }
+      const savedEventId = window.sessionStorage.getItem(SELECTED_EVENT_STORAGE_KEY);
+      if (savedEventId) {
+        selectedEventIdRef.current = savedEventId;
+        setSelectedEventId(savedEventId);
       }
     } catch {
       // Ignore storage errors
@@ -696,8 +748,8 @@ export function AdminDashboard() {
                 : ""
           }`}
         >
-          {/* Module Header */}
-          <header className="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-2 sm:mb-3.5">
+          {/* Module Header + Multi-Event Switcher */}
+          <header className="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-3 sm:mb-3.5">
             <div>
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#fbcfe8]" aria-hidden="true" />
@@ -715,6 +767,61 @@ export function AdminDashboard() {
 
               <p className="mt-0.5 text-xs text-white/75">{activeNav?.description}</p>
             </div>
+
+            {snapshot && (
+              <div className="flex flex-wrap items-center gap-2">
+                {snapshot.events.length > 0 && (
+                  <div className="w-52 sm:w-60">
+                    <DropdownSelect
+                      size="sm"
+                      icon={CalendarRange}
+                      ariaLabel="Select active event"
+                      value={selectedEventId ?? snapshot.event.id}
+                      onChange={(nextId) => void handleSelectEvent(nextId)}
+                      options={snapshot.events.map(
+                        (ev): DropdownOption<string> => ({
+                          value: ev.id,
+                          label: ev.titleEn || "Untitled Event",
+                          description: `${ev.status.toUpperCase()} · Cap ${formatPesos(ev.budgetCapPhp)} · ${ev.invitesCount} invites`,
+                          badgeColor:
+                            ev.status === "live"
+                              ? "#10B981"
+                              : ev.status === "ended"
+                                ? "#F43F5E"
+                                : ev.status === "paused"
+                                  ? "#F59E0B"
+                                  : "#38BDF8",
+                        }),
+                      )}
+                    />
+                  </div>
+                )}
+
+                <Button
+                  variant="cmsPill"
+                  size="sm"
+                  onClick={() => {
+                    playUiTap();
+                    setIsEventHistoryOpen(true);
+                  }}
+                >
+                  <History className="h-3.5 w-3.5 text-sky-300" />
+                  <span>History ({snapshot.events.length})</span>
+                </Button>
+
+                <Button
+                  variant="cmsPrimary"
+                  size="sm"
+                  onClick={() => {
+                    playUiTap();
+                    setIsCreateEventOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Event</span>
+                </Button>
+              </div>
+            )}
           </header>
 
           {snapshot && (
@@ -739,18 +846,21 @@ export function AdminDashboard() {
 
               {activeTab === "event-prizes" && (
                 <EventPrizesPanel
+                  key={snapshot.event.id || "blank-event"}
                   event={snapshot.event}
                   prizes={snapshot.prizes}
-                  onUpdated={loadSnapshot}
+                  onUpdated={() => loadSnapshot()}
                 />
               )}
 
               {activeTab === "invites" && (
                 <InvitesQrPanel
+                  key={snapshot.event.id || "blank-invites"}
                   invites={snapshot.invites}
-                  eventTitle={snapshot.event.content.title.en}
+                  eventId={snapshot.event.id}
+                  eventTitle={snapshot.event.content.title.en || "Spin the Wheel"}
                   globalSearch={globalSearch}
-                  onUpdated={loadSnapshot}
+                  onUpdated={() => loadSnapshot()}
                 />
               )}
 
@@ -758,7 +868,7 @@ export function AdminDashboard() {
                 <ParticipantsPayoutPanel
                   participants={snapshot.participants}
                   globalSearch={globalSearch}
-                  onUpdated={loadSnapshot}
+                  onUpdated={() => loadSnapshot()}
                 />
               )}
 
@@ -771,7 +881,7 @@ export function AdminDashboard() {
                   isBlueTheme={isBlueTheme}
                   onSelectTheme={handleSelectTheme}
                   onLockSession={() => setIsLockConfirmOpen(true)}
-                  onUpdated={loadSnapshot}
+                  onUpdated={() => loadSnapshot()}
                 />
               )}
             </div>
@@ -781,6 +891,22 @@ export function AdminDashboard() {
 
       {/* 3. MOBILE & TABLET FLOATING BOTTOM NAVIGATION (< lg) */}
       <FloatingBottomNav items={navItems} activeId={activeTab} onSelect={setActiveTab} />
+
+      {/* CREATE EVENT & EVENT HISTORY MODALS */}
+      <CreateEventModal
+        open={isCreateEventOpen}
+        onClose={() => setIsCreateEventOpen(false)}
+        onCreated={handleEventCreated}
+      />
+
+      <EventHistoryModal
+        open={isEventHistoryOpen}
+        onClose={() => setIsEventHistoryOpen(false)}
+        events={snapshot?.events ?? []}
+        activeEventId={snapshot?.event.id ?? ""}
+        onSelectEvent={(id) => void handleSelectEvent(id)}
+        onCreateNew={() => setIsCreateEventOpen(true)}
+      />
 
       {/* SESSION LOCK CONFIRMATION MODAL */}
       <ConfirmModal

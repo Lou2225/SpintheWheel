@@ -3,6 +3,7 @@ import {
   type AnalyticsSummary,
   type AuditLogEntry,
   type DynamicEventConfig,
+  type EventHistoryItem,
   type InviteAccessState,
   type InviteRecord,
   type PayoutStatus,
@@ -89,6 +90,7 @@ interface EventRow {
   content: unknown;
   settings: unknown;
   ends_at: string | null;
+  created_at?: string;
 }
 
 interface PrizeRow {
@@ -195,24 +197,21 @@ function mapPrizeRows(rows: PrizeRow[]): PrizeTierItem[] {
 function createBlankSupabaseEventConfig(): DynamicEventConfig {
   return {
     id: "",
-    slug: "my-event",
+    slug: "",
     status: "draft",
     budgetCapPhp: 0,
     content: {
-      title: { en: "My Prize Wheel Event", fil: "My Prize Wheel Event" },
-      subtitle: {
-        en: "Enter your details below to spin the 3D prize wheel.",
-        fil: "Ilagay ang iyong detalye para paikutin ang 3D wheel.",
-      },
-      wallTitle: { en: "Winners Board", fil: "Winners Board" },
-      resultHeadline: { en: "Congratulations!", fil: "Binabati ka namin!" },
+      title: { en: "", fil: "" },
+      subtitle: { en: "", fil: "" },
+      wallTitle: { en: "", fil: "" },
+      resultHeadline: { en: "", fil: "" },
     },
     settings: {
       showAmounts: true,
       soundsEnabled: true,
       showGuardianField: true,
     },
-    endsAtIso: "2026-12-31T15:59:59.000Z",
+    endsAtIso: "",
   };
 }
 
@@ -252,10 +251,24 @@ function slugifyEventTitle(title: string): string {
   return `${base || "event"}-${suffix}`;
 }
 
-async function fetchActiveEventRow(service: SupabaseClient): Promise<EventRow | null> {
+async function fetchActiveEventRow(
+  service: SupabaseClient,
+  selectedEventId?: string,
+): Promise<EventRow | null> {
+  if (selectedEventId && isUuid(selectedEventId)) {
+    const { data: exactRow } = await service
+      .from("events")
+      .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+      .eq("id", selectedEventId)
+      .maybeSingle();
+    if (exactRow) {
+      return exactRow as EventRow;
+    }
+  }
+
   const { data: liveRow } = await service
     .from("events")
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
     .eq("status", "live")
     .order("created_at", { ascending: false })
     .limit(1)
@@ -267,7 +280,7 @@ async function fetchActiveEventRow(service: SupabaseClient): Promise<EventRow | 
 
   const { data: latestRow } = await service
     .from("events")
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -275,23 +288,80 @@ async function fetchActiveEventRow(service: SupabaseClient): Promise<EventRow | 
   return (latestRow as EventRow | null) ?? null;
 }
 
+async function fetchEventHistoryList(service: SupabaseClient): Promise<EventHistoryItem[]> {
+  const [eventsRes, prizesRes, invitesRes, spinsRes] = await Promise.all([
+    service
+      .from("events")
+      .select("id, slug, status, budget_cap_php, content, ends_at, created_at")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    service.from("prizes").select("id, event_id, reward_type, amount_php, is_active"),
+    service.from("invites").select("id, event_id"),
+    service.from("spins").select("id, event_id, prize_id, payout_status"),
+  ]);
+
+  const rawEvents = (eventsRes.data as EventRow[] | null) ?? [];
+  const rawPrizes =
+    (prizesRes.data as
+      | {
+          id: string;
+          event_id: string;
+          reward_type?: string | null;
+          amount_php: number;
+          is_active: boolean;
+        }[]
+      | null) ?? [];
+  const rawInvites = (invitesRes.data as { id: string; event_id: string }[] | null) ?? [];
+  const rawSpins =
+    (spinsRes.data as
+      | { id: string; event_id: string; prize_id: string; payout_status: string }[]
+      | null) ?? [];
+
+  const prizeLookup = new Map(rawPrizes.map((p) => [p.id, p]));
+
+  return rawEvents.map((ev) => {
+    const content = parseEventContent(ev.content);
+    const evSpins = rawSpins.filter((s) => s.event_id === ev.id && s.payout_status !== "void");
+    const totalAwardedPhp = evSpins.reduce((sum, spin) => {
+      const pr = prizeLookup.get(spin.prize_id);
+      if (!pr || toRewardType(pr.reward_type) !== "cash") return sum;
+      return sum + (Number(pr.amount_php) || 0);
+    }, 0);
+
+    return {
+      id: ev.id,
+      slug: ev.slug,
+      titleEn: content.title.en || ev.slug,
+      status: toEventStatus(ev.status),
+      budgetCapPhp: Number(ev.budget_cap_php) || 0,
+      totalAwardedPhp,
+      spinsCount: evSpins.length,
+      invitesCount: rawInvites.filter((i) => i.event_id === ev.id).length,
+      prizesCount: rawPrizes.filter((p) => p.event_id === ev.id && p.is_active).length,
+      createdAtIso: ev.created_at ?? new Date().toISOString(),
+      endsAtIso: ev.ends_at,
+    };
+  });
+}
+
 async function ensureActiveEventRow(
   service: SupabaseClient,
   initial?: Partial<DynamicEventConfig>,
+  selectedEventId?: string,
 ): Promise<{ row: EventRow; created: boolean }> {
-  const existing = await fetchActiveEventRow(service);
+  const existing = await fetchActiveEventRow(service, selectedEventId);
   if (existing) {
     return { row: existing, created: false };
   }
 
-  const blank = createBlankSupabaseEventConfig();
-  const titleEn = initial?.content?.title?.en?.trim() || blank.content.title.en;
+  const titleEn = initial?.content?.title?.en?.trim() || "Untitled Event";
   const titleFil = initial?.content?.title?.fil?.trim() || titleEn;
-  const subtitleEn = initial?.content?.subtitle?.en?.trim() || blank.content.subtitle.en;
+  const subtitleEn =
+    initial?.content?.subtitle?.en?.trim() || "Enter your details below to spin the 3D wheel.";
   const subtitleFil = initial?.content?.subtitle?.fil?.trim() || subtitleEn;
-  const wallTitleEn = initial?.content?.wallTitle?.en?.trim() || blank.content.wallTitle.en;
+  const wallTitleEn = initial?.content?.wallTitle?.en?.trim() || "Winners Board";
   const wallTitleFil = initial?.content?.wallTitle?.fil?.trim() || wallTitleEn;
-  const resultEn = initial?.content?.resultHeadline?.en?.trim() || blank.content.resultHeadline.en;
+  const resultEn = initial?.content?.resultHeadline?.en?.trim() || "Congratulations!";
   const resultFil = initial?.content?.resultHeadline?.fil?.trim() || resultEn;
 
   const content = parseEventContent({
@@ -302,9 +372,9 @@ async function ensureActiveEventRow(
   });
 
   const settings = parseEventSettings({
-    showAmounts: initial?.settings?.showAmounts ?? blank.settings.showAmounts,
-    soundsEnabled: initial?.settings?.soundsEnabled ?? blank.settings.soundsEnabled,
-    showGuardianField: initial?.settings?.showGuardianField ?? blank.settings.showGuardianField,
+    showAmounts: initial?.settings?.showAmounts ?? true,
+    soundsEnabled: initial?.settings?.soundsEnabled ?? true,
+    showGuardianField: initial?.settings?.showGuardianField ?? true,
   });
 
   const slug = initial?.slug?.trim() || slugifyEventTitle(titleEn);
@@ -321,9 +391,9 @@ async function ensureActiveEventRow(
       default_locale: "en",
       settings,
       budget_cap_php: budgetCapPhp,
-      ends_at: initial?.endsAtIso ?? blank.endsAtIso,
+      ends_at: initial?.endsAtIso || null,
     })
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
     .single();
 
   if (error || !inserted) {
@@ -461,23 +531,22 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
 
   const formattedCode = formatInviteCode(rawCode.trim() || "");
   const hashed = hashInviteCode(rawCode);
-  const eventRow = await fetchActiveEventRow(service);
-
-  if (!eventRow) {
-    return { state: "not_found", codeDisplay: formattedCode || rawCode.trim().toUpperCase() };
-  }
 
   const { data: inviteData } = await service
     .from("invites")
     .select(
       "id, event_id, code_hash, code_hint, nickname_hint, status, expires_at, first_opened_at, used_at, created_at",
     )
-    .eq("event_id", eventRow.id)
     .eq("code_hash", hashed)
     .maybeSingle();
 
   const invite = inviteData as InviteRow | null;
   if (!invite) {
+    return { state: "not_found", codeDisplay: formattedCode || rawCode.trim().toUpperCase() };
+  }
+
+  const eventRow = await fetchActiveEventRow(service, invite.event_id);
+  if (!eventRow) {
     return { state: "not_found", codeDisplay: formattedCode || rawCode.trim().toUpperCase() };
   }
 
@@ -605,24 +674,23 @@ export async function repoExecuteSpin(params: {
   const normalizedGcash = normalizeGcash(params.gcashNumber);
   const masked = maskGcash(normalizedGcash);
   const hashed = hashInviteCode(params.inviteCode);
-  const eventRow = await fetchActiveEventRow(service);
-
-  if (!eventRow) {
-    return { ok: false, error: "No active event is currently configured." };
-  }
-  if (eventRow.status !== "live") {
-    return { ok: false, error: "This event is currently paused or concluded." };
-  }
 
   const { data: inviteData } = await service
     .from("invites")
     .select("id, event_id, status, expires_at")
-    .eq("event_id", eventRow.id)
     .eq("code_hash", hashed)
     .maybeSingle();
 
   if (!inviteData) {
     return { ok: false, error: "This invite code was not found. Please check your link." };
+  }
+
+  const eventRow = await fetchActiveEventRow(service, inviteData.event_id);
+  if (!eventRow) {
+    return { ok: false, error: "No active event is currently configured." };
+  }
+  if (eventRow.status !== "live") {
+    return { ok: false, error: "This event is currently paused or concluded." };
   }
 
   // Ensure participant + participant_private rows exist for this invite (or reuse on idempotent replay / try_again)
@@ -731,8 +799,9 @@ export async function repoTrackAnalyticsEvent(payload: AnalyticsEventPayload): P
 // Admin Operations (all called AFTER `requireAdminSession()` succeeds)
 // ============================================================================
 
-export async function repoGetAdminDashboardSnapshot(): Promise<{
+export async function repoGetAdminDashboardSnapshot(selectedEventId?: string): Promise<{
   event: DynamicEventConfig;
+  events: EventHistoryItem[];
   prizes: PrizeTierItem[];
   invites: InviteRecord[];
   participants: AdminParticipantRecord[];
@@ -747,7 +816,11 @@ export async function repoGetAdminDashboardSnapshot(): Promise<{
     return getAdminDashboardSnapshot();
   }
 
-  const eventRow = await fetchActiveEventRow(service);
+  const [eventRow, eventHistory] = await Promise.all([
+    fetchActiveEventRow(service, selectedEventId),
+    fetchEventHistoryList(service),
+  ]);
+
   if (!eventRow) {
     const { data: auditRows } = await service
       .from("audit_log")
@@ -766,6 +839,7 @@ export async function repoGetAdminDashboardSnapshot(): Promise<{
 
     return {
       event: createBlankSupabaseEventConfig(),
+      events: eventHistory,
       prizes: [],
       invites: [],
       participants: [],
@@ -975,6 +1049,7 @@ export async function repoGetAdminDashboardSnapshot(): Promise<{
 
   return {
     event: mappedEvent,
+    events: eventHistory,
     prizes: mappedPrizes,
     invites: mappedInvites,
     participants: mappedParticipants,
@@ -983,7 +1058,7 @@ export async function repoGetAdminDashboardSnapshot(): Promise<{
   };
 }
 
-export async function repoUpdateAdminEventConfig(
+export async function repoCreateAdminEvent(
   payload: Partial<DynamicEventConfig>,
   actorId: string | null,
 ): Promise<DynamicEventConfig> {
@@ -995,7 +1070,77 @@ export async function repoUpdateAdminEventConfig(
     return updateAdminEventConfig(payload);
   }
 
-  const { row: eventRow, created } = await ensureActiveEventRow(service, payload);
+  const titleEn = payload.content?.title?.en?.trim() || "Untitled Event";
+  const titleFil = payload.content?.title?.fil?.trim() || titleEn;
+  const subtitleEn =
+    payload.content?.subtitle?.en?.trim() || "Enter your details below to spin the 3D wheel.";
+  const subtitleFil = payload.content?.subtitle?.fil?.trim() || subtitleEn;
+  const wallTitleEn = payload.content?.wallTitle?.en?.trim() || "Winners Board";
+  const wallTitleFil = payload.content?.wallTitle?.fil?.trim() || wallTitleEn;
+  const resultEn = payload.content?.resultHeadline?.en?.trim() || "Congratulations!";
+  const resultFil = payload.content?.resultHeadline?.fil?.trim() || resultEn;
+
+  const content = parseEventContent({
+    title: { en: titleEn, fil: titleFil },
+    greeting: { en: subtitleEn, fil: subtitleFil },
+    wallTitle: { en: wallTitleEn, fil: wallTitleFil },
+    resultHeadline: { en: resultEn, fil: resultFil },
+  });
+
+  const settings = parseEventSettings({
+    showAmounts: payload.settings?.showAmounts ?? true,
+    soundsEnabled: payload.settings?.soundsEnabled ?? true,
+    showGuardianField: payload.settings?.showGuardianField ?? true,
+  });
+
+  const slug = slugifyEventTitle(titleEn);
+  const status = payload.status ?? "draft";
+  const budgetCapPhp = Math.max(0, Math.round(payload.budgetCapPhp ?? 0));
+
+  const { data: inserted, error } = await service
+    .from("events")
+    .insert({
+      slug,
+      status,
+      theme_preset: "gabi-ng-parol",
+      content,
+      default_locale: "en",
+      settings,
+      budget_cap_php: budgetCapPhp,
+      ends_at: payload.endsAtIso || null,
+    })
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+    .single();
+
+  if (error || !inserted) {
+    throw new Error(error?.message ?? "Failed to create event.");
+  }
+
+  const mapped = mapEventRow(inserted as EventRow);
+  await writeAuditLog(
+    service,
+    actorId,
+    "event_created",
+    `Created event '${mapped.content.title.en}' (Status: ${mapped.status.toUpperCase()}, Budget Cap: ${formatPesos(mapped.budgetCapPhp)})`,
+    { event_id: mapped.id, status: mapped.status, budget_cap_php: mapped.budgetCapPhp },
+  );
+  return mapped;
+}
+
+export async function repoUpdateAdminEventConfig(
+  payload: Partial<DynamicEventConfig>,
+  actorId: string | null,
+  selectedEventId?: string,
+): Promise<DynamicEventConfig> {
+  if (!isSupabaseConfigured()) {
+    return updateAdminEventConfig(payload);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return updateAdminEventConfig(payload);
+  }
+
+  const { row: eventRow, created } = await ensureActiveEventRow(service, payload, selectedEventId);
   if (created) {
     const mapped = mapEventRow(eventRow);
     await writeAuditLog(
@@ -1056,6 +1201,7 @@ export async function repoUpdateAdminEventConfig(
 export async function repoSaveAdminPrizePool(
   prizes: PrizeTierItem[],
   actorId: string | null,
+  selectedEventId?: string,
 ): Promise<PrizeTierItem[]> {
   if (!isSupabaseConfigured()) {
     return saveAdminPrizePool(prizes);
@@ -1065,7 +1211,7 @@ export async function repoSaveAdminPrizePool(
     return saveAdminPrizePool(prizes);
   }
 
-  const { row: eventRow } = await ensureActiveEventRow(service);
+  const { row: eventRow } = await ensureActiveEventRow(service, undefined, selectedEventId);
 
   const { data: existingRows } = await service
     .from("prizes")
@@ -1139,7 +1285,12 @@ export async function repoSaveAdminPrizePool(
 }
 
 export async function repoCreateAdminInvite(
-  params: { nicknameHint: string; expiresAtIso: string | null; customCode?: string },
+  params: {
+    nicknameHint: string;
+    expiresAtIso: string | null;
+    customCode?: string;
+    eventId?: string;
+  },
   actorId: string | null,
 ): Promise<InviteRecord> {
   if (!isSupabaseConfigured()) {
@@ -1150,7 +1301,7 @@ export async function repoCreateAdminInvite(
     return createAdminInvite(params);
   }
 
-  const { row: eventRow } = await ensureActiveEventRow(service);
+  const { row: eventRow } = await ensureActiveEventRow(service, undefined, params.eventId);
 
   // Generate >= 40-bit high-entropy code; store ONLY SHA-256 hash + masked hint in Postgres (`GEMINI.md` §4 #7)
   const rawCode = params.customCode?.trim()

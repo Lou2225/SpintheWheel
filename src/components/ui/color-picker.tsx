@@ -266,7 +266,7 @@ export function ColorPicker({ value, onChange, ariaLabel = "Segment color" }: Co
               <span className="w-3 font-mono-tech text-[10px] font-bold text-white/65">
                 {label}
               </span>
-              <div className="relative flex-1">
+              <div className="relative flex h-5 flex-1 items-center">
                 <div
                   className="pointer-events-none absolute top-1/2 right-0 left-0 h-1.5 -translate-y-1/2 rounded-full"
                   style={{ background: trackGradient }}
@@ -278,7 +278,7 @@ export function ColorPicker({ value, onChange, ariaLabel = "Segment color" }: Co
                   value={val}
                   aria-label={`${label} channel`}
                   onChange={(e) => updateChannel(key, Number(e.target.value))}
-                  className="color-slider relative z-10 w-full cursor-pointer appearance-none bg-transparent"
+                  className="color-slider relative z-10 block h-5 w-full cursor-pointer appearance-none bg-transparent"
                 />
               </div>
               <input

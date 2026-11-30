@@ -193,18 +193,27 @@ export async function createBrandedQrPassPng(opts: BrandedQrPassOptions): Promis
   return canvas.toDataURL("image/png");
 }
 
+export const DEFAULT_INVITE_MESSAGE_TEMPLATE =
+  "Hi {name}! You're invited to spin the 3D Prize Wheel for {event}.\n\nOpen your personal one-time link:\n{link}\n\nInvite code: {code}";
+
 /**
- * Formats a warm, ready-to-paste chat invitation message for Messenger, Viber, or SMS.
+ * Formats a ready-to-paste chat invitation message for Messenger, Viber, or SMS
+ * using either the default template or a custom organizer template with
+ * `{name}`, `{event}`, `{link}`, and `{code}` placeholders.
  */
 export function buildShareableInviteMessage(opts: {
   eventTitle: string;
   nicknameHint: string;
   codeDisplay: string;
   url: string;
+  template?: string;
 }): string {
-  const greeting =
-    opts.nicknameHint && opts.nicknameHint !== "Guest Invitee"
-      ? `Hi ${opts.nicknameHint}!`
-      : "Hi there!";
-  return `${greeting} You're invited to spin the 3D Prize Wheel for ${opts.eventTitle}.\n\nOpen your personal one-time link:\n${opts.url}\n\nInvite code: ${opts.codeDisplay}`;
+  const displayName =
+    opts.nicknameHint && opts.nicknameHint !== "Guest Invitee" ? opts.nicknameHint : "there";
+  const baseTemplate = opts.template?.trim() ? opts.template : DEFAULT_INVITE_MESSAGE_TEMPLATE;
+  return baseTemplate
+    .replaceAll("{name}", displayName)
+    .replaceAll("{event}", opts.eventTitle || "Spin the Wheel")
+    .replaceAll("{link}", opts.url)
+    .replaceAll("{code}", opts.codeDisplay);
 }

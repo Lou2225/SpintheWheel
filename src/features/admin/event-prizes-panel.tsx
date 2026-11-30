@@ -3,6 +3,7 @@
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { DatePicker, type DatePickerPreset } from "@/components/ui/date-picker";
 import {
   DropdownMenu,
   type DropdownMenuItem,
@@ -19,6 +20,7 @@ import { type SegmentedTabItem, SegmentedTabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { InfoTooltip, Tooltip } from "@/components/ui/tooltip";
 import { saveAdminPrizePoolAction, updateAdminEventConfigAction } from "@/features/admin/actions";
+import { WheelLivePreviewModal } from "@/features/admin/wheel-live-preview-modal";
 import type {
   DynamicEventConfig,
   PrizeRewardType,
@@ -31,6 +33,7 @@ import { normalizePrizePercentages } from "@/lib/spin-math";
 import {
   Banknote,
   Disc,
+  Eye,
   Gift,
   Plus,
   RotateCcw,
@@ -41,6 +44,22 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useState } from "react";
+
+const END_DATE_PRESETS: readonly DatePickerPreset[] = [
+  { label: "+7d", offsetDays: 7 },
+  { label: "+30d", offsetDays: 30 },
+  { label: "No end date", offsetDays: null },
+];
+
+function isoToCalendarDate(iso: string | undefined | null): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 interface EventPrizesPanelProps {
   event: DynamicEventConfig;
@@ -121,8 +140,10 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
   const [wallTitleEn, setWallTitleEn] = useState(event.content.wallTitle.en);
   const [status, setStatus] = useState<DynamicEventConfig["status"]>(event.status);
   const [budgetCapPhp, setBudgetCapPhp] = useState(event.budgetCapPhp);
+  const [endsDate, setEndsDate] = useState(() => isoToCalendarDate(event.endsAtIso));
   const [showAmounts, setShowAmounts] = useState(event.settings.showAmounts);
   const [showGuardianField, setShowGuardianField] = useState(event.settings.showGuardianField);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
   const [draftPrizes, setDraftPrizes] = useState<PrizeTierItem[]>(
     prizes.map((p) => ({ ...p, rewardType: p.rewardType ?? "cash" })),
@@ -149,6 +170,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
     event.id === "" ||
     status !== event.status ||
     Number(budgetCapPhp) !== event.budgetCapPhp ||
+    endsDate !== isoToCalendarDate(event.endsAtIso) ||
     titleEn !== event.content.title.en ||
     titleFil !== event.content.title.fil ||
     subtitleEn !== event.content.subtitle.en ||
@@ -181,27 +203,32 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
   const handleSaveEventConfig = useCallback(async () => {
     setIsSaving(true);
     setConfirmAction(null);
-    const res = await updateAdminEventConfigAction({
-      status,
-      budgetCapPhp: Number(budgetCapPhp) || 0,
-      content: {
-        title: {
-          en: titleEn.trim() || "Welcome to the Prize Wheel",
-          fil: titleFil.trim() || titleEn.trim(),
+    const endsAtIso = endsDate ? new Date(`${endsDate}T23:59:59+08:00`).toISOString() : "";
+    const res = await updateAdminEventConfigAction(
+      {
+        status,
+        budgetCapPhp: Number(budgetCapPhp) || 0,
+        endsAtIso,
+        content: {
+          title: {
+            en: titleEn.trim() || "Untitled Event",
+            fil: titleFil.trim() || titleEn.trim() || "Untitled Event",
+          },
+          subtitle: { en: subtitleEn.trim(), fil: event.content.subtitle.fil || subtitleEn.trim() },
+          wallTitle: {
+            en: wallTitleEn.trim() || "Winners Board",
+            fil: wallTitleEn.trim() || "Winners Board",
+          },
+          resultHeadline: event.content.resultHeadline,
         },
-        subtitle: { en: subtitleEn.trim(), fil: event.content.subtitle.fil },
-        wallTitle: {
-          en: wallTitleEn.trim() || "Winners Board",
-          fil: wallTitleEn.trim() || "Winners Board",
+        settings: {
+          ...event.settings,
+          showAmounts,
+          showGuardianField,
         },
-        resultHeadline: event.content.resultHeadline,
       },
-      settings: {
-        ...event.settings,
-        showAmounts,
-        showGuardianField,
-      },
-    });
+      event.id || undefined,
+    );
     setIsSaving(false);
 
     if (res.ok) {
@@ -214,6 +241,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
   }, [
     status,
     budgetCapPhp,
+    endsDate,
     titleEn,
     titleFil,
     subtitleEn,
@@ -300,29 +328,6 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
             ? "#64748B"
             : (palette[nextIdx % palette.length] ?? "#E5B84B");
 
-    const defaultsByType: Record<
-      PrizeRewardType,
-      { tier: string; label: string; amount: number; chance: number; stock: number | null }
-    > = {
-      cash: { tier: "Ruby Tier", label: "₱ 250 Cash Reward", amount: 250, chance: 10, stock: 10 },
-      item: { tier: "Gift Item", label: "Mini Bluetooth Speaker", amount: 0, chance: 10, stock: 5 },
-      try_again: {
-        tier: "Try Again",
-        label: "Free Bonus Re-Spin",
-        amount: 0,
-        chance: 5,
-        stock: null,
-      },
-      no_prize: {
-        tier: "Consolation",
-        label: "Better Luck Next Time",
-        amount: 0,
-        chance: 5,
-        stock: null,
-      },
-    };
-
-    const spec = defaultsByType[rewardType];
     setDraftPrizes((prev) => [
       ...prev,
       {
@@ -330,12 +335,12 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
         segmentIndex: nextIdx,
         sortOrder: nextIdx,
         rewardType,
-        label: { en: spec.label, fil: spec.label },
-        tierName: { en: spec.tier, fil: spec.tier },
-        amountPhp: spec.amount,
-        weight: spec.chance,
-        stockTotal: spec.stock,
-        stockRemaining: spec.stock,
+        label: { en: "", fil: "" },
+        tierName: { en: "", fil: "" },
+        amountPhp: 0,
+        weight: 0,
+        stockTotal: null,
+        stockRemaining: null,
         color: nextColor,
         isActive: true,
       },
@@ -393,6 +398,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
     setWallTitleEn(event.content.wallTitle.en);
     setStatus(event.status);
     setBudgetCapPhp(event.budgetCapPhp);
+    setEndsDate(isoToCalendarDate(event.endsAtIso));
     setShowAmounts(event.settings.showAmounts);
     setShowGuardianField(event.settings.showGuardianField);
     setConfirmAction(null);
@@ -408,7 +414,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
   const handleSavePrizePool = useCallback(async () => {
     setIsSaving(true);
     setConfirmAction(null);
-    const res = await saveAdminPrizePoolAction(draftPrizes);
+    const res = await saveAdminPrizePoolAction(draftPrizes, event.id || undefined);
     setIsSaving(false);
     if (res.ok) {
       setDraftPrizes(res.data);
@@ -418,7 +424,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
     } else {
       toast({ message: res.error, variant: "error" });
     }
-  }, [draftPrizes, refreshPublicEventState, onUpdated, toast]);
+  }, [draftPrizes, event.id, refreshPublicEventState, onUpdated, toast]);
 
   const addWedgeMenuItems: readonly DropdownMenuItem[] = [
     {
@@ -601,8 +607,9 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                     min={0}
                     step={500}
                     prefixNode="₱"
-                    value={budgetCapPhp}
-                    onChange={(e) => setBudgetCapPhp(Number(e.target.value))}
+                    value={budgetCapPhp || ""}
+                    placeholder="e.g. 5000"
+                    onChange={(e) => setBudgetCapPhp(Math.max(0, Number(e.target.value) || 0))}
                     className="font-mono-tech font-bold text-[#fbcfe8]"
                   />
                 </FormField>
@@ -614,6 +621,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                     id="adm-title-en"
                     type="text"
                     value={titleEn}
+                    placeholder="e.g. Pasko 2026 Aguinaldo Wheel"
                     onChange={(e) => setTitleEn(e.target.value)}
                   />
                 </FormField>
@@ -623,6 +631,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                     id="adm-title-fil"
                     type="text"
                     value={titleFil}
+                    placeholder="Optional Filipino headline"
                     onChange={(e) => setTitleFil(e.target.value)}
                   />
                 </FormField>
@@ -634,19 +643,31 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                     id="adm-wall-title"
                     type="text"
                     value={wallTitleEn}
+                    placeholder="e.g. Wall of Blessings"
                     onChange={(e) => setWallTitleEn(e.target.value)}
                   />
                 </FormField>
 
-                <FormField htmlFor="adm-sub-en" label="Registration Subtitle">
-                  <Input
-                    id="adm-sub-en"
-                    type="text"
-                    value={subtitleEn}
-                    onChange={(e) => setSubtitleEn(e.target.value)}
+                <FormField htmlFor="adm-ends-at" label="Event End Date">
+                  <DatePicker
+                    value={endsDate}
+                    onChange={setEndsDate}
+                    placeholder="No end date"
+                    ariaLabel="Event end date"
+                    presets={END_DATE_PRESETS}
                   />
                 </FormField>
               </div>
+
+              <FormField htmlFor="adm-sub-en" label="Registration Subtitle">
+                <Input
+                  id="adm-sub-en"
+                  type="text"
+                  value={subtitleEn}
+                  placeholder="e.g. Enter your details below to spin the 3D prize wheel."
+                  onChange={(e) => setSubtitleEn(e.target.value)}
+                />
+              </FormField>
 
               <div className="grid grid-cols-1 gap-2.5 pt-0.5 sm:grid-cols-2">
                 <SwitchRow
@@ -696,6 +717,20 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                     </Tooltip>
                   )}
 
+                  <Tooltip content="Preview your live wheel wedges & test-spin odds">
+                    <Button
+                      variant="cmsPill"
+                      size="sm"
+                      onClick={() => {
+                        playUiTap();
+                        setIsPreviewOpen(true);
+                      }}
+                    >
+                      <Eye className="h-3.5 w-3.5 text-sky-300" />
+                      <span>Preview</span>
+                    </Button>
+                  </Tooltip>
+
                   <DropdownMenu
                     align="right"
                     ariaLabel="Add wheel wedge by reward type"
@@ -726,6 +761,16 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
               maxHeightClass="max-h-[540px] lg:max-h-none"
               className="min-h-0 flex-1 space-y-3"
             >
+              {draftPrizes.length === 0 && (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/20 px-6 py-12 text-center">
+                  <Disc className="mb-3 h-7 w-7 text-[#fbcfe8]/80" />
+                  <p className="text-sm font-bold text-white">No wheel wedges configured yet</p>
+                  <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/60">
+                    Click <strong className="text-white">Add Wedge</strong> above to add at least 2
+                    prize segments, then preview and sync your 3D wheel.
+                  </p>
+                </div>
+              )}
               {draftPrizes.map((prize, idx) => {
                 const rewardType: PrizeRewardType = prize.rewardType ?? "cash";
                 const effectivePct =
@@ -891,11 +936,12 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                               min={0}
                               step={50}
                               prefixNode="₱"
-                              value={prize.amountPhp}
+                              value={prize.amountPhp || ""}
+                              placeholder="e.g. 250"
                               aria-label="Peso amount"
                               onChange={(e) =>
                                 handlePrizeFieldChange(idx, {
-                                  amountPhp: Math.max(0, Number(e.target.value)),
+                                  amountPhp: Math.max(0, Number(e.target.value) || 0),
                                 })
                               }
                               className="font-mono-tech font-bold text-[#fbcfe8]"
@@ -917,11 +963,12 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
                             max={100}
                             step="any"
                             suffixNode="%"
-                            value={prize.weight}
+                            value={prize.weight || ""}
+                            placeholder="e.g. 25"
                             aria-label="Win chance percentage"
                             onChange={(e) =>
                               handlePrizeFieldChange(idx, {
-                                weight: Math.max(0, Math.min(100, Number(e.target.value))),
+                                weight: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
                               })
                             }
                             className="font-mono-tech font-bold text-white"
@@ -959,6 +1006,14 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
           </SculptedCard>
         </div>
       </div>
+
+      {/* ===== LIVE WHEEL PREVIEW MODAL ===== */}
+      <WheelLivePreviewModal
+        open={isPreviewOpen}
+        onClose={() => setIsPreviewOpen(false)}
+        eventTitle={titleEn.trim() || event.content.title.en}
+        prizes={draftPrizes}
+      />
 
       {/* ===== CONFIRMATION MODALS ===== */}
       <ConfirmModal

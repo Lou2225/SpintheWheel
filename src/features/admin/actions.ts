@@ -5,6 +5,7 @@ import {
   type AnalyticsSummary,
   type AuditLogEntry,
   type DynamicEventConfig,
+  type EventHistoryItem,
   type InviteRecord,
   type PayoutStatus,
   type PrizeTierItem,
@@ -22,6 +23,7 @@ import {
 import { checkServerRateLimit } from "@/lib/security/rate-limit";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
+  repoCreateAdminEvent,
   repoCreateAdminInvite,
   repoCreateAdminInvitesBulk,
   repoDeleteAdminInvite,
@@ -39,6 +41,7 @@ import { z } from "zod";
 
 export interface AdminDashboardSnapshot {
   event: DynamicEventConfig;
+  events: EventHistoryItem[];
   prizes: PrizeTierItem[];
   invites: InviteRecord[];
   participants: AdminParticipantRecord[];
@@ -250,23 +253,48 @@ export async function updateAdminPasscodeAction(payload: {
   return { ok: true };
 }
 
-export async function fetchAdminDashboardAction(): Promise<
-  { ok: true; data: AdminDashboardSnapshot } | { ok: false; error: string }
-> {
+export async function fetchAdminDashboardAction(
+  eventId?: string,
+): Promise<{ ok: true; data: AdminDashboardSnapshot } | { ok: false; error: string }> {
   const auth = await requireAdminSession();
   if (!auth.ok) {
     return auth;
   }
 
-  const snapshot = await repoGetAdminDashboardSnapshot();
+  const snapshot = await repoGetAdminDashboardSnapshot(eventId);
   return {
     ok: true,
     data: snapshot,
   };
 }
 
+export async function createAdminEventAction(
+  payload: Partial<DynamicEventConfig>,
+): Promise<{ ok: true; data: DynamicEventConfig } | { ok: false; error: string }> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) {
+    return auth;
+  }
+
+  const titleEn = payload.content?.title?.en?.trim() ?? "";
+  if (titleEn.length < 2) {
+    return { ok: false, error: "Please enter an event title (at least 2 characters)." };
+  }
+  if (payload.budgetCapPhp !== undefined && payload.budgetCapPhp < 0) {
+    return { ok: false, error: "Budget cap must be a non-negative peso amount." };
+  }
+
+  try {
+    const created = await repoCreateAdminEvent(payload, auth.actorId);
+    return { ok: true, data: created };
+  } catch {
+    return { ok: false, error: "Unable to create event right now. Please try again." };
+  }
+}
+
 export async function updateAdminEventConfigAction(
   payload: Partial<DynamicEventConfig>,
+  eventId?: string,
 ): Promise<{ ok: true; data: DynamicEventConfig } | { ok: false; error: string }> {
   const auth = await requireAdminSession();
   if (!auth.ok) {
@@ -276,12 +304,13 @@ export async function updateAdminEventConfigAction(
   if (payload.budgetCapPhp !== undefined && payload.budgetCapPhp < 0) {
     return { ok: false, error: "Budget cap must be a non-negative peso amount." };
   }
-  const updated = await repoUpdateAdminEventConfig(payload, auth.actorId);
+  const updated = await repoUpdateAdminEventConfig(payload, auth.actorId, eventId);
   return { ok: true, data: updated };
 }
 
 export async function saveAdminPrizePoolAction(
   prizes: PrizeTierItem[],
+  eventId?: string,
 ): Promise<{ ok: true; data: PrizeTierItem[] } | { ok: false; error: string }> {
   const auth = await requireAdminSession();
   if (!auth.ok) {
@@ -302,7 +331,7 @@ export async function saveAdminPrizePoolAction(
       error: "At least one active prize segment must have a win chance greater than 0%.",
     };
   }
-  const saved = await repoSaveAdminPrizePool(prizes, auth.actorId);
+  const saved = await repoSaveAdminPrizePool(prizes, auth.actorId, eventId);
   return { ok: true, data: saved };
 }
 
@@ -310,6 +339,7 @@ export async function createAdminInviteAction(payload: {
   nicknameHint: string;
   expiresAtIso: string | null;
   customCode?: string;
+  eventId?: string;
 }): Promise<{ ok: true; data: InviteRecord } | { ok: false; error: string }> {
   const auth = await requireAdminSession();
   if (!auth.ok) {

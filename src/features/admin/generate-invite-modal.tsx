@@ -20,6 +20,8 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 interface GenerateInviteModalProps {
   open: boolean;
   onClose: () => void;
+  eventId?: string;
+  eventTitle?: string;
   getInviteUrl: (code: string) => string;
   onCreated: (invite: InviteRecord) => Promise<void>;
 }
@@ -56,6 +58,8 @@ function getDefaultExpiryDate(): string {
 export function GenerateInviteModal({
   open,
   onClose,
+  eventId,
+  eventTitle,
   getInviteUrl,
   onCreated,
 }: GenerateInviteModalProps) {
@@ -112,6 +116,7 @@ export function GenerateInviteModal({
       nicknameHint: nicknameHint.trim() || "Guest Invitee",
       expiresAtIso,
       customCode: formatInviteCode(normalized),
+      eventId: eventId || undefined,
     });
     setIsCreating(false);
 
@@ -130,7 +135,11 @@ export function GenerateInviteModal({
       open={open}
       onClose={onClose}
       title="Generate Invite Link"
-      subtitle="Configure recipient details, code, and expiration before creating this one-time pass."
+      subtitle={
+        eventTitle
+          ? `Creating a one-time invite pass for ${eventTitle}.`
+          : "Configure recipient details, code, and expiration before creating this one-time pass."
+      }
       size="md"
       footer={
         <>

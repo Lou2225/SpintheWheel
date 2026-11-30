@@ -39,6 +39,20 @@ export interface DynamicEventConfig {
   endsAtIso: string;
 }
 
+export interface EventHistoryItem {
+  id: string;
+  slug: string;
+  titleEn: string;
+  status: DynamicEventConfig["status"];
+  budgetCapPhp: number;
+  totalAwardedPhp: number;
+  spinsCount: number;
+  invitesCount: number;
+  prizesCount: number;
+  createdAtIso: string;
+  endsAtIso: string | null;
+}
+
 export interface InviteRecord {
   id: string;
   codeDisplay: string;
@@ -845,6 +859,7 @@ export function executeServerAuthoritativeSpin(params: {
 
 export function getAdminDashboardSnapshot(): {
   event: DynamicEventConfig;
+  events: EventHistoryItem[];
   prizes: PrizeTierItem[];
   invites: InviteRecord[];
   participants: AdminParticipantRecord[];
@@ -907,6 +922,21 @@ export function getAdminDashboardSnapshot(): {
 
   return {
     event: { ...currentEventConfig },
+    events: [
+      {
+        id: currentEventConfig.id,
+        slug: currentEventConfig.slug,
+        titleEn: currentEventConfig.content.title.en || "Untitled Event",
+        status: currentEventConfig.status,
+        budgetCapPhp: currentEventConfig.budgetCapPhp,
+        totalAwardedPhp,
+        spinsCount: validParticipants.length,
+        invitesCount: inviteRecords.length,
+        prizesCount: currentPrizes.filter((p) => p.isActive).length,
+        createdAtIso: "2026-11-29T00:00:00.000Z",
+        endsAtIso: currentEventConfig.endsAtIso,
+      },
+    ],
     prizes: currentPrizes.map((p, idx) => ({ ...p, segmentIndex: idx })),
     invites: [...inviteRecords],
     participants: [...participantRecords],

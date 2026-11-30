@@ -18,6 +18,7 @@ import {
 } from "@/features/admin/actions";
 import { GenerateInviteModal } from "@/features/admin/generate-invite-modal";
 import {
+  DEFAULT_INVITE_MESSAGE_TEMPLATE,
   buildShareableInviteMessage,
   createBrandedQrPassPng,
   createQrDataUrl,
@@ -42,9 +43,11 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 export const INVITE_SESSION_CODES_KEY = "stw_admin_session_invite_codes";
+const INVITE_MESSAGE_TEMPLATE_KEY = "stw_admin_invite_msg_template";
 
 interface InvitesQrPanelProps {
   invites: readonly InviteRecord[];
+  eventId?: string;
   eventTitle?: string;
   globalSearch?: string;
   onUpdated: () => Promise<void>;
@@ -94,6 +97,7 @@ function writeSessionPlaintextMap(map: Record<string, string>): void {
  */
 export function InvitesQrPanel({
   invites,
+  eventId,
   eventTitle = "Spin the Wheel",
   globalSearch = "",
   onUpdated,
@@ -107,6 +111,13 @@ export function InvitesQrPanel({
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isDownloadingPass, setIsDownloadingPass] = useState(false);
+  const [messageTemplate, setMessageTemplate] = useState<string>(DEFAULT_INVITE_MESSAGE_TEMPLATE);
+  const [messageModalState, setMessageModalState] = useState<{
+    nicknameHint: string;
+    codeDisplay: string;
+    url: string;
+    draftMessage: string;
+  } | null>(null);
 
   const [confirmInviteAction, setConfirmInviteAction] = useState<{
     inviteId: string;
@@ -118,7 +129,31 @@ export function InvitesQrPanel({
 
   useEffect(() => {
     setSessionCodes(readSessionPlaintextMap());
+    try {
+      const savedTemplate = window.localStorage.getItem(INVITE_MESSAGE_TEMPLATE_KEY);
+      if (savedTemplate?.trim()) {
+        setMessageTemplate(savedTemplate);
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
+
+  const openMessageEditor = useCallback(
+    (target: { nicknameHint: string; codeDisplay: string; url: string }) => {
+      setMessageModalState({
+        ...target,
+        draftMessage: buildShareableInviteMessage({
+          eventTitle,
+          nicknameHint: target.nicknameHint,
+          codeDisplay: target.codeDisplay,
+          url: target.url,
+          template: messageTemplate,
+        }),
+      });
+    },
+    [eventTitle, messageTemplate],
+  );
 
   const rememberPlaintextCodes = useCallback((records: readonly InviteRecord[]) => {
     setSessionCodes((prev) => {
@@ -351,19 +386,14 @@ export function InvitesQrPanel({
       items.push(
         {
           id: `copy-msg-${inv.id}`,
-          label: "Copy Chat Message",
+          label: "Edit & Copy Message",
           icon: MessageSquareText,
           onSelect: () =>
-            void handleCopyText(
-              `msg-${inv.id}`,
-              buildShareableInviteMessage({
-                eventTitle,
-                nicknameHint: inv.nicknameHint,
-                codeDisplay: plaintextCode,
-                url: getInviteUrl(plaintextCode),
-              }),
-              `Shareable message copied for ${inv.nicknameHint}.`,
-            ),
+            openMessageEditor({
+              nicknameHint: inv.nicknameHint,
+              codeDisplay: plaintextCode,
+              url: getInviteUrl(plaintextCode),
+            }),
         },
         {
           id: `open-link-${inv.id}`,
@@ -720,20 +750,15 @@ export function InvitesQrPanel({
                     size="sm"
                     fullWidth
                     onClick={() =>
-                      handleCopyText(
-                        `dock-msg-${qrPreview.inviteId}`,
-                        buildShareableInviteMessage({
-                          eventTitle,
-                          nicknameHint: qrPreview.nicknameHint,
-                          codeDisplay: qrPreview.codeDisplay,
-                          url: qrPreview.url,
-                        }),
-                        `Chat invitation copied for ${qrPreview.nicknameHint}.`,
-                      )
+                      openMessageEditor({
+                        nicknameHint: qrPreview.nicknameHint,
+                        codeDisplay: qrPreview.codeDisplay,
+                        url: qrPreview.url,
+                      })
                     }
                   >
                     <MessageSquareText className="h-3.5 w-3.5 text-emerald-300" />
-                    <span>Copy Msg</span>
+                    <span>Edit & Copy Msg</span>
                   </Button>
                 </div>
 
@@ -776,9 +801,120 @@ export function InvitesQrPanel({
       <GenerateInviteModal
         open={isGenerateModalOpen}
         onClose={() => setIsGenerateModalOpen(false)}
+        eventId={eventId}
+        eventTitle={eventTitle}
         getInviteUrl={getInviteUrl}
         onCreated={handleInviteCreated}
       />
+
+      {/* Editable Invite Message Modal */}
+      <Modal
+        open={messageModalState !== null}
+        onClose={() => setMessageModalState(null)}
+        title="Customize & Copy Invite Message"
+        subtitle={
+          messageModalState
+            ? `Personalize your chat invitation for ${messageModalState.nicknameHint} before copying.`
+            : undefined
+        }
+        size="md"
+        footer={
+          messageModalState ? (
+            <>
+              <Button
+                variant="cmsPill"
+                size="sm"
+                onClick={() => {
+                  const resetMsg = buildShareableInviteMessage({
+                    eventTitle,
+                    nicknameHint: messageModalState.nicknameHint,
+                    codeDisplay: messageModalState.codeDisplay,
+                    url: messageModalState.url,
+                    template: DEFAULT_INVITE_MESSAGE_TEMPLATE,
+                  });
+                  setMessageTemplate(DEFAULT_INVITE_MESSAGE_TEMPLATE);
+                  try {
+                    window.localStorage.removeItem(INVITE_MESSAGE_TEMPLATE_KEY);
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  setMessageModalState((prev) =>
+                    prev ? { ...prev, draftMessage: resetMsg } : null,
+                  );
+                  toast({ message: "Reset invitation message to default.", variant: "info" });
+                }}
+              >
+                Reset
+              </Button>
+              <Button
+                variant="cmsPill"
+                size="sm"
+                onClick={() => {
+                  const templateFromDraft = messageModalState.draftMessage
+                    .replaceAll(messageModalState.url, "{link}")
+                    .replaceAll(messageModalState.codeDisplay, "{code}")
+                    .replaceAll(
+                      messageModalState.nicknameHint !== "Guest Invitee"
+                        ? messageModalState.nicknameHint
+                        : "there",
+                      "{name}",
+                    )
+                    .replaceAll(eventTitle || "Spin the Wheel", "{event}");
+                  setMessageTemplate(templateFromDraft);
+                  try {
+                    window.localStorage.setItem(INVITE_MESSAGE_TEMPLATE_KEY, templateFromDraft);
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  void handleCopyText(
+                    `modal-msg-save-${messageModalState.codeDisplay}`,
+                    messageModalState.draftMessage,
+                    "Saved as default template & copied message!",
+                  );
+                  setMessageModalState(null);
+                }}
+              >
+                Save Default & Copy
+              </Button>
+              <Button
+                variant="cmsPrimary"
+                size="sm"
+                onClick={() => {
+                  void handleCopyText(
+                    `modal-msg-copy-${messageModalState.codeDisplay}`,
+                    messageModalState.draftMessage,
+                    `Copied message for ${messageModalState.nicknameHint}.`,
+                  );
+                  setMessageModalState(null);
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Message</span>
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {messageModalState && (
+          <div className="space-y-2.5">
+            <textarea
+              rows={6}
+              value={messageModalState.draftMessage}
+              onChange={(e) =>
+                setMessageModalState((prev) =>
+                  prev ? { ...prev, draftMessage: e.target.value } : null,
+                )
+              }
+              aria-label="Editable chat invitation message"
+              className="w-full resize-none rounded-2xl border border-white/15 bg-black/40 p-3.5 text-xs leading-relaxed text-white placeholder:text-white/40 focus:border-[#fbcfe8]/70 focus:outline-none focus:ring-2 focus:ring-[#fbcfe8]/20"
+            />
+            <p className="font-mono-tech text-[10px] text-white/55">
+              Tip: Click <strong className="text-white/80">Save Default &amp; Copy</strong> to reuse
+              your wording automatically for future invites.
+            </p>
+          </div>
+        )}
+      </Modal>
 
       {/* Mobile QR Pass Modal (< xl) */}
       <Modal
