@@ -817,7 +817,22 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
 
                 {labelTex && (
                   <group rotation={[0, 0, -centerClockAngle]}>
-                    <mesh position={[0, 0.98, 0.065]} rotation={[0, 0, Math.PI / 2]}>
+                    {/*
+                     * The label group counter-rotates to place the mesh at the
+                     * segment centre. The plane geometry faces +Z by default
+                     * (matching the wheel face). We rotate on Z so the texture
+                     * "up" direction points radially toward the rim (+Y of this
+                     * group). Segments in the bottom half (centerClockAngle > π)
+                     * would read upside-down, so we add an extra π flip there.
+                     */}
+                    <mesh
+                      position={[0, 0.98, 0.065]}
+                      rotation={[
+                        0,
+                        0,
+                        centerClockAngle > Math.PI ? Math.PI / 2 + Math.PI : Math.PI / 2,
+                      ]}
+                    >
                       <planeGeometry args={[0.78, 0.39]} />
                       <meshBasicMaterial map={labelTex} transparent />
                     </mesh>
