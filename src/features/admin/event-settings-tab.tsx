@@ -142,42 +142,52 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   const handleSave = useCallback(async () => {
     setIsSaving(true);
     setConfirmAction(null);
-    const endsAtIso = endsDate ? new Date(`${endsDate}T23:59:59+08:00`).toISOString() : "";
-    const res = await updateAdminEventConfigAction(
-      {
-        status,
-        themePreset,
-        budgetCapPhp: Number(budgetCapPhp) || 0,
-        endsAtIso,
-        content: {
-          title: {
-            en: titleEn.trim() || "Untitled Event",
-            fil: titleFil.trim() || titleEn.trim() || "Untitled Event",
+    try {
+      const endsAtIso = endsDate ? new Date(`${endsDate}T23:59:59+08:00`).toISOString() : "";
+      const res = await updateAdminEventConfigAction(
+        {
+          status,
+          themePreset,
+          budgetCapPhp: Number(budgetCapPhp) || 0,
+          endsAtIso,
+          content: {
+            title: {
+              en: titleEn.trim() || "Untitled Event",
+              fil: titleFil.trim() || titleEn.trim() || "Untitled Event",
+            },
+            subtitle: {
+              en: subtitleEn.trim(),
+              fil: event.content.subtitle.fil || subtitleEn.trim(),
+            },
+            wallTitle: {
+              en: wallTitleEn.trim() || "Winners Board",
+              fil: wallTitleEn.trim() || "Winners Board",
+            },
+            resultHeadline: event.content.resultHeadline,
           },
-          subtitle: { en: subtitleEn.trim(), fil: event.content.subtitle.fil || subtitleEn.trim() },
-          wallTitle: {
-            en: wallTitleEn.trim() || "Winners Board",
-            fil: wallTitleEn.trim() || "Winners Board",
+          settings: {
+            ...event.settings,
+            showAmounts,
+            showGuardianField,
+            soundsEnabled,
           },
-          resultHeadline: event.content.resultHeadline,
         },
-        settings: {
-          ...event.settings,
-          showAmounts,
-          showGuardianField,
-          soundsEnabled,
-        },
-      },
-      event.id || undefined,
-    );
-    setIsSaving(false);
+        event.id || undefined,
+      );
 
-    if (res.ok) {
-      await refreshPublicEventState();
-      await onUpdated();
-      toast("Event settings saved and synced.");
-    } else {
-      toast({ message: res.error, variant: "error" });
+      if (res.ok) {
+        await Promise.all([refreshPublicEventState(), onUpdated()]);
+        toast("Event settings saved and synced.");
+      } else {
+        toast({ message: res.error, variant: "error" });
+      }
+    } catch {
+      toast({
+        message: "Network error while saving settings. Please try again.",
+        variant: "error",
+      });
+    } finally {
+      setIsSaving(false);
     }
   }, [
     status,

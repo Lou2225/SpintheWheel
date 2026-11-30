@@ -1211,7 +1211,7 @@ export async function repoUpdateAdminEventConfig(
       : normalizeThemePresetId(eventRow.theme_preset);
   const nextBudgetCap = payload.budgetCapPhp ?? eventRow.budget_cap_php;
 
-  const { data: updatedRow } = await service
+  const { data: updatedRow, error: updateError } = await service
     .from("events")
     .update({
       status: nextStatus,
@@ -1226,6 +1226,10 @@ export async function repoUpdateAdminEventConfig(
     .eq("id", eventRow.id)
     .select("id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at")
     .single();
+
+  if (updateError) {
+    throw new Error(updateError.message || "Failed to update event settings.");
+  }
 
   await writeAuditLog(
     service,
@@ -1267,6 +1271,12 @@ export async function repoSaveAdminPrizePool(
   const retainedIds = new Set<string>();
   const nextWheelSlotsByPrizeId: Record<string, number> = {};
 
+  const updatePromises: Promise<unknown>[] = [];
+  const insertTasks: {
+    rowPayload: Record<string, unknown>;
+    clampedSlots: number;
+  }[] = [];
+
   for (let idx = 0; idx < prizes.length; idx++) {
     const item = prizes[idx];
     if (!item) continue;
@@ -1290,18 +1300,31 @@ export async function repoSaveAdminPrizePool(
       if (clampedSlots > 1) {
         nextWheelSlotsByPrizeId[item.id] = clampedSlots;
       }
-      await service.from("prizes").update(rowPayload).eq("id", item.id);
+      updatePromises.push(
+        Promise.resolve(service.from("prizes").update(rowPayload).eq("id", item.id)),
+      );
     } else {
-      const { data: inserted } = await service
-        .from("prizes")
-        .insert(rowPayload)
-        .select("id")
-        .single();
-      if (inserted?.id) {
-        retainedIds.add(inserted.id);
-        if (clampedSlots > 1) {
-          nextWheelSlotsByPrizeId[inserted.id] = clampedSlots;
-        }
+      insertTasks.push({ rowPayload, clampedSlots });
+    }
+  }
+
+  const insertPromise =
+    insertTasks.length > 0
+      ? service
+          .from("prizes")
+          .insert(insertTasks.map((t) => t.rowPayload))
+          .select("id")
+      : Promise.resolve({ data: [] as { id: string }[] });
+
+  const [, insertResult] = await Promise.all([Promise.all(updatePromises), insertPromise]);
+  const insertedRows = (insertResult.data as { id: string }[] | null) ?? [];
+  for (let i = 0; i < insertedRows.length; i++) {
+    const inserted = insertedRows[i];
+    const task = insertTasks[i];
+    if (inserted?.id) {
+      retainedIds.add(inserted.id);
+      if (task && task.clampedSlots > 1) {
+        nextWheelSlotsByPrizeId[inserted.id] = task.clampedSlots;
       }
     }
   }
@@ -1312,20 +1335,23 @@ export async function repoSaveAdminPrizePool(
     ...currentSettings,
     wheelSlotsByPrizeId: nextWheelSlotsByPrizeId,
   });
-  await service
-    .from("events")
-    .update({ settings: nextSettings, updated_at: new Date().toISOString() })
-    .eq("id", eventRow.id);
 
-  // Delete removed prizes; if a prize is referenced by historical spins (FK restrict), deactivate it safely.
-  for (const oldId of existingIds) {
-    if (!retainedIds.has(oldId)) {
+  const deleteTasks = [...existingIds]
+    .filter((oldId) => !retainedIds.has(oldId))
+    .map(async (oldId) => {
       const { error: delErr } = await service.from("prizes").delete().eq("id", oldId);
       if (delErr) {
         await service.from("prizes").update({ is_active: false, weight: 0 }).eq("id", oldId);
       }
-    }
-  }
+    });
+
+  await Promise.all([
+    service
+      .from("events")
+      .update({ settings: nextSettings, updated_at: new Date().toISOString() })
+      .eq("id", eventRow.id),
+    ...deleteTasks,
+  ]);
 
   const { data: refreshedRows } = await service
     .from("prizes")

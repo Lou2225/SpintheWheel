@@ -350,8 +350,15 @@ export async function updateAdminEventConfigAction(
       };
     }
   }
-  const updated = await repoUpdateAdminEventConfig(payload, auth.actorId, eventId);
-  return { ok: true, data: updated };
+  try {
+    const updated = await repoUpdateAdminEventConfig(payload, auth.actorId, eventId);
+    return { ok: true, data: updated };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to save event settings.",
+    };
+  }
 }
 
 export async function saveAdminPrizePoolAction(
@@ -400,8 +407,15 @@ export async function saveAdminPrizePoolAction(
       error: "At least one active prize segment must have a win chance greater than 0%.",
     };
   }
-  const saved = await repoSaveAdminPrizePool(prizes, auth.actorId, eventId);
-  return { ok: true, data: saved };
+  try {
+    const saved = await repoSaveAdminPrizePool(prizes, auth.actorId, eventId);
+    return { ok: true, data: saved };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to save prize pool.",
+    };
+  }
 }
 
 export async function createAdminInviteAction(payload: {

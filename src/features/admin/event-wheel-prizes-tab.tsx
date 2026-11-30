@@ -363,17 +363,21 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
   const handleSavePrizePool = useCallback(async () => {
     setIsSaving(true);
     setConfirmAction(null);
-    const res = await saveAdminPrizePoolAction(draftPrizes, event.id || undefined);
-    setIsSaving(false);
-    if (res.ok) {
-      setDraftPrizes(res.data);
-      setWeightTextDrafts({});
-      setWedgeErrors({});
-      await refreshPublicEventState();
-      await onUpdated();
-      toast("Prize pool saved and synced to the live 3D wheel!");
-    } else {
-      toast({ message: res.error, variant: "error" });
+    try {
+      const res = await saveAdminPrizePoolAction(draftPrizes, event.id || undefined);
+      if (res.ok) {
+        setDraftPrizes(res.data);
+        setWeightTextDrafts({});
+        setWedgeErrors({});
+        await Promise.all([refreshPublicEventState(), onUpdated()]);
+        toast("Prize pool saved and synced to the live 3D wheel!");
+      } else {
+        toast({ message: res.error, variant: "error" });
+      }
+    } catch {
+      toast({ message: "Network error while syncing wheel. Please try again.", variant: "error" });
+    } finally {
+      setIsSaving(false);
     }
   }, [draftPrizes, event.id, refreshPublicEventState, onUpdated, toast]);
 
@@ -650,56 +654,68 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                         </Button>
                       </div>
 
-                      <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-12 sm:items-center">
+                      <div className="grid min-w-0 flex-1 grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-end">
                         <div className="min-w-0 sm:col-span-5">
-                          <Input
-                            inputSize="sm"
-                            type="text"
-                            maxLength={40}
-                            hasError={Boolean(rowErrors?.tierName)}
-                            value={prize.tierName.en}
-                            aria-label="Tier name"
-                            onChange={(e) =>
-                              handlePrizeFieldChange(
-                                idx,
-                                {
-                                  tierName: { en: e.target.value, fil: e.target.value },
-                                },
-                                "tierName",
-                              )
-                            }
-                            placeholder="e.g. Gold Tier"
-                            className="font-bold"
-                          />
+                          <FormField
+                            label="Tier Name"
+                            tooltip="Short category badge shown under the prize on the 3D wheel and result card (e.g. Gold Tier, Grand Prize)."
+                          >
+                            <Input
+                              inputSize="sm"
+                              type="text"
+                              maxLength={40}
+                              hasError={Boolean(rowErrors?.tierName)}
+                              value={prize.tierName.en}
+                              aria-label="Tier name"
+                              onChange={(e) =>
+                                handlePrizeFieldChange(
+                                  idx,
+                                  {
+                                    tierName: { en: e.target.value, fil: e.target.value },
+                                  },
+                                  "tierName",
+                                )
+                              }
+                              placeholder="e.g. Gold Tier"
+                              className="font-bold"
+                            />
+                          </FormField>
                         </div>
 
-                        <div className="flex min-w-0 items-center gap-2 sm:col-span-7">
-                          <Input
-                            inputSize="sm"
-                            type="text"
-                            maxLength={60}
-                            hasError={Boolean(rowErrors?.label)}
-                            value={prize.label.en}
-                            aria-label="Prize or object label"
-                            onChange={(e) =>
-                              handlePrizeFieldChange(
-                                idx,
-                                {
-                                  label: { en: e.target.value, fil: e.target.value },
-                                },
-                                "label",
-                              )
-                            }
-                            placeholder={
-                              rewardType === "item"
-                                ? "e.g. Bluetooth Speaker"
-                                : rewardType === "try_again"
-                                  ? "e.g. Free Bonus Re-Spin"
-                                  : rewardType === "no_prize"
-                                    ? "e.g. Better Luck Next Time"
-                                    : "e.g. ₱ 500 Cash Reward"
-                            }
-                          />
+                        <div className="flex min-w-0 items-end gap-2 sm:col-span-7">
+                          <div className="min-w-0 flex-1">
+                            <FormField
+                              label="Prize Label"
+                              tooltip="Display title for this wedge shown on the Winners Board and prize reveal (e.g. ₱ 500 Cash Reward, Bluetooth Speaker)."
+                            >
+                              <Input
+                                inputSize="sm"
+                                type="text"
+                                maxLength={60}
+                                hasError={Boolean(rowErrors?.label)}
+                                value={prize.label.en}
+                                aria-label="Prize or object label"
+                                onChange={(e) =>
+                                  handlePrizeFieldChange(
+                                    idx,
+                                    {
+                                      label: { en: e.target.value, fil: e.target.value },
+                                    },
+                                    "label",
+                                  )
+                                }
+                                placeholder={
+                                  rewardType === "item"
+                                    ? "e.g. Bluetooth Speaker"
+                                    : rewardType === "try_again"
+                                      ? "e.g. Free Bonus Re-Spin"
+                                      : rewardType === "no_prize"
+                                        ? "e.g. Better Luck Next Time"
+                                        : "e.g. ₱ 500 Cash Reward"
+                                }
+                              />
+                            </FormField>
+                          </div>
 
                           <Tooltip
                             content="Remove wedge"
