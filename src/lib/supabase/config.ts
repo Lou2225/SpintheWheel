@@ -7,7 +7,9 @@
 const PLACEHOLDER_MARKERS = [
   "your-project.supabase.co",
   "your-anon-key-placeholder",
+  "your-publishable-key-placeholder",
   "your-service-role-key-placeholder",
+  "your-secret-key-placeholder",
 ];
 
 function isRealEnvValue(val: string | undefined): val is string {
@@ -27,7 +29,8 @@ export function getSupabaseUrl(): string | null {
 }
 
 export function getSupabaseAnonKey(): string | null {
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const key =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   return isRealEnvValue(key) ? key.trim() : null;
 }
 
@@ -39,14 +42,16 @@ export function isSupabasePublicConfigured(): boolean {
 }
 
 /**
- * Server-only: returns the Supabase Service Role Key, or `null` if not configured.
+ * Server-only: returns the Supabase Secret / Service Role Key, or `null` if not configured.
  * Throws immediately if accidentally invoked in a browser context (`GEMINI.md` §4 #6).
  */
 export function getSupabaseServiceRoleKey(): string | null {
   if (typeof window !== "undefined") {
-    throw new Error("SUPABASE_SERVICE_ROLE_KEY must never be accessed from client code.");
+    throw new Error(
+      "SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY must never be accessed from client code.",
+    );
   }
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   return isRealEnvValue(key) ? key.trim() : null;
 }
 

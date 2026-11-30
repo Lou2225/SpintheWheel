@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
+import { TurnstileWidget } from "@/components/ui/turnstile-widget";
 import {
   type SpinActionSuccess,
   fetchInviteAccessAction,
@@ -171,6 +172,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
 
   const [isOffline, setIsOffline] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [inviteAccess, setInviteAccess] = useState<InviteAccessState | null>(null);
   const [spinResult, setSpinResult] = useState<SpinActionSuccess | null>(null);
@@ -664,6 +666,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       gcashNumber: gcashInput,
       guardianName,
       consentGiven,
+      turnstileToken,
     });
 
     setIsSubmitting(false);
@@ -1403,6 +1406,12 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                         </p>
                       </div>
                     </div>
+
+                    <TurnstileWidget
+                      onVerify={setTurnstileToken}
+                      onExpire={() => setTurnstileToken("")}
+                      className="mt-3 flex justify-center"
+                    />
 
                     <div className="mt-4 grid grid-cols-2 gap-2.5">
                       <Button

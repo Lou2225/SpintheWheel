@@ -7,6 +7,7 @@ import type {
   PublicWallEntry,
 } from "@/features/spin/server-store";
 import { checkServerRateLimit } from "@/lib/security/rate-limit";
+import { verifyTurnstileToken } from "@/lib/security/turnstile";
 import {
   repoExecuteSpin,
   repoGetPublicEventState,
@@ -37,6 +38,7 @@ export async function submitAndSpinAction(payload: {
   gcashNumber: string;
   guardianName?: string;
   consentGiven: boolean;
+  turnstileToken?: string;
 }): Promise<SpinActionResult> {
   const cleanCode = payload.inviteCode.trim().toUpperCase() || "VIP-2026";
   const allowed = await checkServerRateLimit({
@@ -50,6 +52,14 @@ export async function submitAndSpinAction(payload: {
     return {
       ok: false,
       error: "Too many spin attempts. Please wait a moment and try again.",
+    };
+  }
+
+  const turnstile = await verifyTurnstileToken(payload.turnstileToken);
+  if (!turnstile.ok) {
+    return {
+      ok: false,
+      error: turnstile.error ?? "Security verification failed. Please try again.",
     };
   }
 
