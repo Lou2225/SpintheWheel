@@ -1,0 +1,72 @@
+{
+  "common": {
+    "appName": "Spin the Wheel",
+    "tapToBegin": "Tap to begin",
+    "skip": "Skip intro",
+    "mute": "Mute sound",
+    "unmute": "Unmute sound",
+    "languageToggle": "EN",
+    "offlineSaved": "Offline mode — your registration is saved locally and will sync automatically when connected.",
+    "offlineDraftSynced": "Back online — your saved registration is ready to review and spin.",
+    "waitingForSignal": "Waiting for connection to spin…",
+    "clearMyDetails": "Clear saved details",
+    "backToRegistration": "Back to Registration",
+    "backToEdit": "Edit Details",
+    "confirmAndProceed": "Confirm & Continue"
+  },
+  "intro": {
+    "badgeLabel": "Verified Event • {code}",
+    "greetingDefault": "Welcome to the Prize Wheel",
+    "subtitleDefault": "Complete your registration below to unlock your verified one-time spin.",
+    "enterDetailsCta": "Get Started"
+  },
+  "entry": {
+    "cardTitle": "Participant Registration",
+    "cardSubtitle": "Provide your details and GCash number for prize fulfillment.",
+    "nameLabel": "Full Name",
+    "namePlaceholder": "e.g. Alex Rivera",
+    "gcashLabel": "GCash Number",
+    "gcashPlaceholder": "0917 123 4567",
+    "guardianLabel": "Guardian / Representative (Optional)",
+    "guardianPlaceholder": "e.g. Maria Rivera",
+    "consentLabel": "I confirm these details are accurate and consent to their use for prize fulfillment. My full contact number will remain masked publicly.",
+    "continueToConfirm": "Review Details",
+    "confirmSheetTitle": "Confirm Your Details",
+    "confirmSheetHint": "Please verify your GCash number before proceeding. Completed transfers cannot be reversed."
+  },
+  "validation": {
+    "nameRequired": "Please enter at least 2 letters for your full name.",
+    "nameTooLong": "Please keep your name within 50 characters.",
+    "nameInvalidChars": "Please use letters only (including Ñ/ñ), spaces, hyphens, periods, or apostrophes.",
+    "nameRepeatedPunctuation": "Please remove consecutive punctuation marks.",
+    "gcashInvalid": "Please enter a complete 11-digit mobile number starting with 09.",
+    "consentRequired": "Please confirm your consent above to continue."
+  },
+  "spin": {
+    "readyToSpin": "Spin the Wheel",
+    "spinning": "Spinning in progress…",
+    "youWon": "Reward Unlocked",
+    "giftUnlocked": "Gift Prize Unlocked",
+    "tryAgainTitle": "Bonus Re-Spin!",
+    "tryAgainBody": "Your invite was not used up — take another spin right now for a chance at a prize!",
+    "spinAgainCta": "Spin Again",
+    "noPrizeTitle": "Better Luck Next Time",
+    "noPrizeBody": "Thank you for joining the celebration! Wishing you a joyful holiday season.",
+    "viewWall": "View Winners Board",
+    "alreadySpunNotice": "This invite has already completed its one-time spin. Here is the recorded result."
+  },
+  "wall": {
+    "title": "Winners Board",
+    "subtitle": "Verified participants and awarded prizes. Contact numbers are masked for privacy.",
+    "emptyState": "No spins recorded yet."
+  },
+  "invite": {
+    "expiredTitle": "This invite link has expired",
+    "expiredBody": "Please contact the event organizer to request an extended or replacement link.",
+    "revokedTitle": "This invite link is no longer active",
+    "revokedBody": "This invitation was deactivated by the event organizer. You can still view the public Winners Board below.",
+    "invalidTitle": "Invite link not found",
+    "invalidBody": "Please verify your invite URL or scan your QR code again.",
+    "openPreviewCta": "Open Main Stage"
+  }
+}

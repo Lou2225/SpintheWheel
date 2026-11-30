@@ -1,0 +1,1220 @@
+import {
+  type AdminParticipantRecord,
+  type AnalyticsSummary,
+  type AuditLogEntry,
+  type DynamicEventConfig,
+  type InviteAccessState,
+  type InviteRecord,
+  type PayoutStatus,
+  type PrizeRewardType,
+  type PrizeTierItem,
+  type PublicWallEntry,
+  createAdminInvite,
+  editAdminParticipantDetails,
+  executeServerAuthoritativeSpin,
+  getAdminDashboardSnapshot,
+  getPublicEventState,
+  getServerWallEntries,
+  resolveInviteAccess,
+  saveAdminPrizePool,
+  updateAdminEventConfig,
+  updateAdminInviteStatus,
+  updateAdminParticipantPayout,
+} from "@/features/spin/server-store";
+import { formatPesos } from "@/lib/format";
+import { maskGcash, normalizeGcash } from "@/lib/gcash";
+import {
+  formatInviteCode,
+  generateInviteCode,
+  hashInviteCode,
+  maskInviteCode,
+  normalizeInviteCode,
+} from "@/lib/security/invite-code";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import type { AnalyticsEventPayload } from "@/lib/validation/analytics";
+import { parseEventContent, parseEventSettings } from "@/lib/validation/event-config";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
+interface LocalizedRow {
+  en?: unknown;
+  fil?: unknown;
+}
+
+function toLocalizedPair(raw: unknown, fallbackEn: string): { en: string; fil: string } {
+  if (raw && typeof raw === "object") {
+    const rec = raw as LocalizedRow;
+    const en = typeof rec.en === "string" && rec.en.trim() ? rec.en.trim() : fallbackEn;
+    const fil = typeof rec.fil === "string" && rec.fil.trim() ? rec.fil.trim() : en;
+    return { en, fil };
+  }
+  return { en: fallbackEn, fil: fallbackEn };
+}
+
+function toRewardType(raw: unknown): PrizeRewardType {
+  if (raw === "cash" || raw === "item" || raw === "try_again" || raw === "no_prize") {
+    return raw;
+  }
+  return "cash";
+}
+
+function toEventStatus(raw: unknown): DynamicEventConfig["status"] {
+  if (raw === "draft" || raw === "live" || raw === "paused" || raw === "ended") {
+    return raw;
+  }
+  return "live";
+}
+
+function toPayoutStatus(raw: unknown): PayoutStatus {
+  if (raw === "pending" || raw === "sent" || raw === "failed" || raw === "void") {
+    return raw;
+  }
+  return "pending";
+}
+
+interface EventRow {
+  id: string;
+  slug: string;
+  status: string;
+  budget_cap_php: number;
+  content: unknown;
+  settings: unknown;
+  ends_at: string | null;
+}
+
+interface PrizeRow {
+  id: string;
+  event_id: string;
+  reward_type?: string | null;
+  label: unknown;
+  tier_name: unknown;
+  amount_php: number;
+  weight: number | string;
+  stock_total: number | null;
+  stock_remaining: number | null;
+  color: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+interface InviteRow {
+  id: string;
+  event_id: string;
+  code_hash: string;
+  code_hint?: string | null;
+  nickname_hint: string | null;
+  status: "unused" | "used" | "revoked";
+  expires_at: string | null;
+  first_opened_at: string | null;
+  used_at: string | null;
+  created_at: string;
+}
+
+interface PublicWallRow {
+  spin_id: string;
+  display_name: string;
+  gcash_masked: string;
+  reward_type?: string | null;
+  prize_label: unknown;
+  prize_tier_name: unknown;
+  amount_php: number | null;
+  prize_color: string;
+  spun_at: string;
+}
+
+interface FnSpinRpcResult {
+  spinId: string;
+  prizeId: string;
+  rewardType?: string;
+  segmentIndex: number;
+  landingJitter: number | string;
+  prizeLabel: unknown;
+  prizeTierName: unknown;
+  amountPhp: number | null;
+  prizeColor: string;
+  spunAtIso?: string;
+  idempotentReplay: boolean;
+}
+
+function mapEventRow(row: EventRow): DynamicEventConfig {
+  const content = parseEventContent(row.content);
+  const settings = parseEventSettings(row.settings);
+  return {
+    id: row.id,
+    slug: row.slug,
+    status: toEventStatus(row.status),
+    budgetCapPhp: Number(row.budget_cap_php) || 0,
+    content: {
+      title: { en: content.title.en, fil: content.title.fil ?? content.title.en },
+      subtitle: { en: content.greeting.en, fil: content.greeting.fil ?? content.greeting.en },
+      wallTitle: { en: content.wallTitle.en, fil: content.wallTitle.fil ?? content.wallTitle.en },
+      resultHeadline: {
+        en: content.resultHeadline.en,
+        fil: content.resultHeadline.fil ?? content.resultHeadline.en,
+      },
+    },
+    settings: {
+      showAmounts: settings.showAmounts,
+      soundsEnabled: settings.soundsEnabled,
+      showGuardianField: settings.showGuardianField,
+    },
+    endsAtIso: row.ends_at ?? "2026-12-31T15:59:59.000Z",
+  };
+}
+
+function mapPrizeRows(rows: PrizeRow[]): PrizeTierItem[] {
+  let activeSegIdx = 0;
+  return rows.map((row, idx) => {
+    const segIdx = row.is_active ? activeSegIdx++ : idx;
+    return {
+      id: row.id,
+      rewardType: toRewardType(row.reward_type),
+      label: toLocalizedPair(row.label, "Prize Reward"),
+      tierName: toLocalizedPair(row.tier_name, "Prize Tier"),
+      amountPhp: Number(row.amount_php) || 0,
+      weight: Number(row.weight) || 0,
+      stockTotal: row.stock_total,
+      stockRemaining: row.stock_remaining,
+      color: row.color,
+      sortOrder: row.sort_order,
+      isActive: row.is_active,
+      segmentIndex: segIdx,
+    };
+  });
+}
+
+async function fetchActiveEventRow(service: SupabaseClient): Promise<EventRow | null> {
+  const { data: liveRow } = await service
+    .from("events")
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .eq("status", "live")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (liveRow) {
+    return liveRow as EventRow;
+  }
+
+  const { data: latestRow } = await service
+    .from("events")
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return (latestRow as EventRow | null) ?? null;
+}
+
+async function writeAuditLog(
+  service: SupabaseClient,
+  actorId: string | null,
+  action: string,
+  summary: string,
+  extra: Record<string, unknown> = {},
+): Promise<void> {
+  await service.from("audit_log").insert({
+    actor: actorId,
+    action,
+    payload: { summary, ...extra },
+  });
+}
+
+function summarizeAuditPayload(action: string, payload: unknown): string {
+  if (payload && typeof payload === "object") {
+    const rec = payload as Record<string, unknown>;
+    if (typeof rec.summary === "string" && rec.summary.trim()) {
+      return rec.summary;
+    }
+    if (action === "guest_spin_completed" && typeof rec.amount_php === "number") {
+      return `Guest spin completed (${formatPesos(rec.amount_php)})`;
+    }
+  }
+  return action.replace(/_/g, " ");
+}
+
+function mapSpinErrorMessage(rawMessage: string): string {
+  if (rawMessage.includes("INVITE_NOT_FOUND")) {
+    return "This invite code was not found. Please check your link.";
+  }
+  if (rawMessage.includes("INVITE_REVOKED")) {
+    return "This invite link has been revoked by the organizer.";
+  }
+  if (rawMessage.includes("INVITE_EXPIRED")) {
+    return "This invite link has expired. Please contact the organizer for a fresh link.";
+  }
+  if (rawMessage.includes("EVENT_NOT_LIVE")) {
+    return "This event is currently paused or concluded.";
+  }
+  if (rawMessage.includes("NO_PRIZES_IN_STOCK") || rawMessage.includes("PRIZE_OUT_OF_STOCK_RACE")) {
+    return "All prizes in stock have been claimed.";
+  }
+  return "Unable to complete spin right now. Please try again in a moment.";
+}
+
+// ============================================================================
+// Public / Guest Operations
+// ============================================================================
+
+export async function repoGetPublicEventState(): Promise<{
+  event: DynamicEventConfig;
+  prizes: PrizeTierItem[];
+}> {
+  if (!isSupabaseConfigured()) {
+    return getPublicEventState();
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return getPublicEventState();
+  }
+
+  const eventRow = await fetchActiveEventRow(service);
+  if (!eventRow) {
+    return getPublicEventState();
+  }
+
+  const { data: prizeRows } = await service
+    .from("prizes")
+    .select(
+      "id, event_id, reward_type, label, tier_name, amount_php, weight, stock_total, stock_remaining, color, sort_order, is_active",
+    )
+    .eq("event_id", eventRow.id)
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  return {
+    event: mapEventRow(eventRow),
+    prizes: mapPrizeRows((prizeRows as PrizeRow[] | null) ?? []),
+  };
+}
+
+export async function repoGetPublicWall(): Promise<PublicWallEntry[]> {
+  if (!isSupabaseConfigured()) {
+    return getServerWallEntries();
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return getServerWallEntries();
+  }
+
+  // Guests ONLY ever read from `public_wall` (masked GCash, respects `showAmounts`, excludes `void`)
+  const { data: rows } = await service
+    .from("public_wall")
+    .select(
+      "spin_id, display_name, gcash_masked, reward_type, prize_label, prize_tier_name, amount_php, prize_color, spun_at",
+    )
+    .order("spun_at", { ascending: false })
+    .limit(60);
+
+  return ((rows as PublicWallRow[] | null) ?? []).map((row) => ({
+    spinId: row.spin_id,
+    displayName: row.display_name,
+    gcashMasked: row.gcash_masked,
+    rewardType: toRewardType(row.reward_type),
+    prizeLabel: toLocalizedPair(row.prize_label, "Prize Reward"),
+    prizeTierName: toLocalizedPair(row.prize_tier_name, "Prize Tier"),
+    amountPhp: row.amount_php,
+    prizeColor: row.prize_color,
+    spunAtIso: row.spun_at,
+  }));
+}
+
+export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAccessState> {
+  if (!isSupabaseConfigured()) {
+    return resolveInviteAccess(rawCode);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return resolveInviteAccess(rawCode);
+  }
+
+  const formattedCode = formatInviteCode(rawCode.trim() || "");
+  const hashed = hashInviteCode(rawCode);
+  const eventRow = await fetchActiveEventRow(service);
+
+  if (!eventRow) {
+    return { state: "not_found", codeDisplay: formattedCode || rawCode.trim().toUpperCase() };
+  }
+
+  const { data: inviteData } = await service
+    .from("invites")
+    .select(
+      "id, event_id, code_hash, code_hint, nickname_hint, status, expires_at, first_opened_at, used_at, created_at",
+    )
+    .eq("event_id", eventRow.id)
+    .eq("code_hash", hashed)
+    .maybeSingle();
+
+  const invite = inviteData as InviteRow | null;
+  if (!invite) {
+    return { state: "not_found", codeDisplay: formattedCode || rawCode.trim().toUpperCase() };
+  }
+
+  const nicknameHint = invite.nickname_hint ?? "Guest Invitee";
+
+  if (invite.status === "revoked") {
+    return {
+      state: "revoked",
+      codeDisplay: formattedCode,
+      nicknameHint,
+    };
+  }
+
+  // Check if participant already completed a spin (idempotent replay)
+  const { data: participantRow } = await service
+    .from("participants")
+    .select("id, display_name, gcash_masked")
+    .eq("invite_id", invite.id)
+    .maybeSingle();
+
+  if (participantRow) {
+    const { data: spinRow } = await service
+      .from("spins")
+      .select("id, prize_id, segment_index, landing_jitter, spun_at")
+      .eq("participant_id", participantRow.id)
+      .maybeSingle();
+
+    if (spinRow) {
+      const { data: prizeRow } = await service
+        .from("prizes")
+        .select("reward_type, label, tier_name, amount_php, color")
+        .eq("id", spinRow.prize_id)
+        .maybeSingle();
+
+      const settings = parseEventSettings(eventRow.settings);
+      const rType = toRewardType(prizeRow?.reward_type);
+      const amountPhp =
+        rType === "cash" && settings.showAmounts ? Number(prizeRow?.amount_php ?? 0) : null;
+
+      return {
+        state: "already_used",
+        codeDisplay: formattedCode,
+        nicknameHint,
+        recordedSpin: {
+          entry: {
+            spinId: spinRow.id,
+            displayName: participantRow.display_name,
+            gcashMasked: participantRow.gcash_masked,
+            rewardType: rType,
+            prizeLabel: toLocalizedPair(prizeRow?.label, "Prize Reward"),
+            prizeTierName: toLocalizedPair(prizeRow?.tier_name, "Prize Tier"),
+            amountPhp,
+            prizeColor: prizeRow?.color ?? "#E5B84B",
+            spunAtIso: spinRow.spun_at,
+          },
+          segmentIndex: spinRow.segment_index,
+          landingJitter: Number(spinRow.landing_jitter) || 0,
+          idempotentReplay: true,
+        },
+      };
+    }
+  }
+
+  const effectiveExpiry = invite.expires_at ?? eventRow.ends_at;
+  if (effectiveExpiry && Date.now() >= new Date(effectiveExpiry).getTime()) {
+    return {
+      state: "expired",
+      codeDisplay: formattedCode,
+      nicknameHint,
+      expiresAtIso: effectiveExpiry,
+    };
+  }
+
+  if (invite.status === "used") {
+    return {
+      state: "revoked",
+      codeDisplay: formattedCode,
+      nicknameHint,
+    };
+  }
+
+  // Mark `first_opened_at` lazily for funnel telemetry
+  if (!invite.first_opened_at) {
+    await service
+      .from("invites")
+      .update({ first_opened_at: new Date().toISOString() })
+      .eq("id", invite.id)
+      .is("first_opened_at", null);
+  }
+
+  return {
+    state: "active",
+    codeDisplay: formattedCode,
+    nicknameHint,
+    isOpenPreview: false,
+    expiresAtIso: effectiveExpiry,
+  };
+}
+
+export async function repoExecuteSpin(params: {
+  inviteCode: string;
+  displayName: string;
+  gcashNumber: string;
+  guardianName?: string;
+}): Promise<
+  | {
+      ok: true;
+      data: {
+        entry: PublicWallEntry;
+        segmentIndex: number;
+        landingJitter: number;
+        idempotentReplay: boolean;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  if (!isSupabaseConfigured()) {
+    return executeServerAuthoritativeSpin(params);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return executeServerAuthoritativeSpin(params);
+  }
+
+  const normalizedGcash = normalizeGcash(params.gcashNumber);
+  const masked = maskGcash(normalizedGcash);
+  const hashed = hashInviteCode(params.inviteCode);
+  const eventRow = await fetchActiveEventRow(service);
+
+  if (!eventRow) {
+    return { ok: false, error: "No active event is currently configured." };
+  }
+  if (eventRow.status !== "live") {
+    return { ok: false, error: "This event is currently paused or concluded." };
+  }
+
+  const { data: inviteData } = await service
+    .from("invites")
+    .select("id, event_id, status, expires_at")
+    .eq("event_id", eventRow.id)
+    .eq("code_hash", hashed)
+    .maybeSingle();
+
+  if (!inviteData) {
+    return { ok: false, error: "This invite code was not found. Please check your link." };
+  }
+
+  // Ensure participant + participant_private rows exist for this invite (or reuse on idempotent replay / try_again)
+  const { data: existingParticipant } = await service
+    .from("participants")
+    .select("id, display_name, gcash_masked")
+    .eq("invite_id", inviteData.id)
+    .maybeSingle();
+
+  let displayName = existingParticipant?.display_name ?? params.displayName;
+  let gcashMasked = existingParticipant?.gcash_masked ?? masked;
+
+  if (!existingParticipant) {
+    const { data: insertedParticipant, error: partErr } = await service
+      .from("participants")
+      .insert({
+        event_id: eventRow.id,
+        invite_id: inviteData.id,
+        display_name: params.displayName,
+        gcash_masked: masked,
+      })
+      .select("id, display_name, gcash_masked")
+      .single();
+
+    if (partErr || !insertedParticipant) {
+      return { ok: false, error: "Unable to register entry. Please try again." };
+    }
+
+    const { error: privErr } = await service.from("participant_private").insert({
+      participant_id: insertedParticipant.id,
+      event_id: eventRow.id,
+      gcash_number: normalizedGcash,
+      guardian_name: params.guardianName?.trim() || null,
+      consent_given: true,
+      consent_at: new Date().toISOString(),
+    });
+
+    if (privErr) {
+      // Clean up orphaned participant row if GCash uniqueness constraint rejected it
+      await service.from("participants").delete().eq("id", insertedParticipant.id);
+      if (privErr.code === "23505") {
+        return {
+          ok: false,
+          error: "This GCash number has already completed a spin for this event.",
+        };
+      }
+      return { ok: false, error: "Unable to verify GCash number. Please try again." };
+    }
+
+    displayName = insertedParticipant.display_name;
+    gcashMasked = insertedParticipant.gcash_masked;
+  }
+
+  // Execute atomic, locked, idempotent Postgres `fn_spin` transaction
+  const { data: rpcData, error: rpcErr } = await service.rpc("fn_spin", {
+    p_invite_id: inviteData.id,
+  });
+
+  if (rpcErr || !rpcData) {
+    return { ok: false, error: mapSpinErrorMessage(rpcErr?.message ?? "") };
+  }
+
+  const spin = rpcData as FnSpinRpcResult;
+  return {
+    ok: true,
+    data: {
+      entry: {
+        spinId: spin.spinId,
+        displayName,
+        gcashMasked,
+        rewardType: toRewardType(spin.rewardType),
+        prizeLabel: toLocalizedPair(spin.prizeLabel, "Prize Reward"),
+        prizeTierName: toLocalizedPair(spin.prizeTierName, "Prize Tier"),
+        amountPhp: spin.amountPhp,
+        prizeColor: spin.prizeColor,
+        spunAtIso: spin.spunAtIso ?? new Date().toISOString(),
+      },
+      segmentIndex: spin.segmentIndex,
+      landingJitter: Number(spin.landingJitter) || 0,
+      idempotentReplay: Boolean(spin.idempotentReplay),
+    },
+  };
+}
+
+export async function repoTrackAnalyticsEvent(payload: AnalyticsEventPayload): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    return;
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return;
+  }
+
+  await service.from("analytics_events").insert({
+    event_id: payload.eventId,
+    invite_id: payload.inviteId ?? null,
+    name: payload.name,
+    quality_tier: payload.qualityTier,
+    device_class: payload.deviceClass,
+    load_ms: payload.loadMs ?? null,
+    props: payload.props,
+  });
+}
+
+// ============================================================================
+// Admin Operations (all called AFTER `requireAdminSession()` succeeds)
+// ============================================================================
+
+export async function repoGetAdminDashboardSnapshot(): Promise<{
+  event: DynamicEventConfig;
+  prizes: PrizeTierItem[];
+  invites: InviteRecord[];
+  participants: AdminParticipantRecord[];
+  auditLogs: AuditLogEntry[];
+  analytics: AnalyticsSummary;
+}> {
+  if (!isSupabaseConfigured()) {
+    return getAdminDashboardSnapshot();
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return getAdminDashboardSnapshot();
+  }
+
+  const eventRow = await fetchActiveEventRow(service);
+  if (!eventRow) {
+    return getAdminDashboardSnapshot();
+  }
+
+  const [prizesRes, invitesRes, participantsRes, privateRes, spinsRes, auditRes, perfRes] =
+    await Promise.all([
+      service
+        .from("prizes")
+        .select(
+          "id, event_id, reward_type, label, tier_name, amount_php, weight, stock_total, stock_remaining, color, sort_order, is_active",
+        )
+        .eq("event_id", eventRow.id)
+        .order("sort_order", { ascending: true })
+        .order("id", { ascending: true }),
+      service
+        .from("invites")
+        .select(
+          "id, event_id, code_hash, code_hint, nickname_hint, status, expires_at, first_opened_at, used_at, created_at",
+        )
+        .eq("event_id", eventRow.id)
+        .order("created_at", { ascending: false }),
+      service
+        .from("participants")
+        .select("id, invite_id, display_name, gcash_masked")
+        .eq("event_id", eventRow.id),
+      service
+        .from("participant_private")
+        .select("participant_id, gcash_number, guardian_name")
+        .eq("event_id", eventRow.id),
+      service
+        .from("spins")
+        .select(
+          "id, participant_id, prize_id, segment_index, landing_jitter, payout_status, payout_ref, paid_at, spun_at",
+        )
+        .eq("event_id", eventRow.id)
+        .order("spun_at", { ascending: false }),
+      service
+        .from("audit_log")
+        .select("id, action, payload, at")
+        .order("at", { ascending: false })
+        .limit(50),
+      service
+        .from("analytics_events")
+        .select("quality_tier, load_ms")
+        .eq("event_id", eventRow.id)
+        .limit(1000),
+    ]);
+
+  const mappedEvent = mapEventRow(eventRow);
+  const mappedPrizes = mapPrizeRows((prizesRes.data as PrizeRow[] | null) ?? []);
+  const prizeMap = new Map(mappedPrizes.map((p) => [p.id, p]));
+
+  const rawInvites = (invitesRes.data as InviteRow[] | null) ?? [];
+  const inviteMap = new Map(rawInvites.map((inv) => [inv.id, inv]));
+
+  const mappedInvites: InviteRecord[] = rawInvites.map((inv) => ({
+    id: inv.id,
+    codeDisplay: inv.code_hint ?? `${inv.code_hash.slice(0, 4).toUpperCase()}-••••`,
+    codeNormalized: inv.code_hash.slice(0, 8).toUpperCase(),
+    codeHash: inv.code_hash,
+    nicknameHint: inv.nickname_hint ?? "Guest Invitee",
+    status: inv.status,
+    expiresAtIso: inv.expires_at,
+    usedAtIso: inv.used_at,
+    createdAtIso: inv.created_at,
+  }));
+
+  const participantMap = new Map(
+    (
+      (participantsRes.data as
+        | { id: string; invite_id: string; display_name: string; gcash_masked: string }[]
+        | null) ?? []
+    ).map((p) => [p.id, p]),
+  );
+
+  const privateMap = new Map(
+    (
+      (privateRes.data as
+        | { participant_id: string; gcash_number: string; guardian_name: string | null }[]
+        | null) ?? []
+    ).map((p) => [p.participant_id, p]),
+  );
+
+  const rawSpins =
+    (spinsRes.data as
+      | {
+          id: string;
+          participant_id: string;
+          prize_id: string;
+          segment_index: number;
+          landing_jitter: number | string;
+          payout_status: string;
+          payout_ref: string | null;
+          paid_at: string | null;
+          spun_at: string;
+        }[]
+      | null) ?? [];
+
+  const mappedParticipants: AdminParticipantRecord[] = rawSpins.map((spin) => {
+    const part = participantMap.get(spin.participant_id);
+    const priv = privateMap.get(spin.participant_id);
+    const inv = part ? inviteMap.get(part.invite_id) : undefined;
+    const prize = prizeMap.get(spin.prize_id);
+
+    return {
+      spinId: spin.id,
+      participantId: spin.participant_id,
+      inviteCode: inv?.code_hint ?? "INVITE",
+      displayName: part?.display_name ?? "Guest",
+      gcashNumberFull: priv?.gcash_number ?? "09000000000",
+      gcashMasked: part?.gcash_masked ?? maskGcash(priv?.gcash_number ?? "09000000000"),
+      guardianName: priv?.guardian_name ?? "",
+      prizeId: spin.prize_id,
+      rewardType: prize?.rewardType ?? "cash",
+      prizeLabel: prize?.label ?? { en: "Prize Reward", fil: "Prize Reward" },
+      prizeTierName: prize?.tierName ?? { en: "Prize Tier", fil: "Prize Tier" },
+      amountPhp: prize?.amountPhp ?? 0,
+      prizeColor: prize?.color ?? "#E5B84B",
+      segmentIndex: spin.segment_index,
+      landingJitter: Number(spin.landing_jitter) || 0,
+      payoutStatus: toPayoutStatus(spin.payout_status),
+      payoutRef: spin.payout_ref ?? "",
+      paidAtIso: spin.paid_at,
+      spunAtIso: spin.spun_at,
+    };
+  });
+
+  const mappedAuditLogs: AuditLogEntry[] = (
+    (auditRes.data as { id: number; action: string; payload: unknown; at: string }[] | null) ?? []
+  ).map((row) => ({
+    id: String(row.id),
+    action: row.action,
+    summary: summarizeAuditPayload(row.action, row.payload),
+    atIso: row.at,
+  }));
+
+  const validSpins = mappedParticipants.filter((p) => p.payoutStatus !== "void");
+  const cashSpins = validSpins.filter((p) => (p.rewardType ?? "cash") === "cash");
+  const totalAwardedPhp = cashSpins.reduce((sum, p) => sum + p.amountPhp, 0);
+  const totalSentPhp = cashSpins
+    .filter((p) => p.payoutStatus === "sent")
+    .reduce((sum, p) => sum + p.amountPhp, 0);
+  const totalPendingPhp = cashSpins
+    .filter((p) => p.payoutStatus === "pending")
+    .reduce((sum, p) => sum + p.amountPhp, 0);
+
+  const remainingStockFinite = mappedPrizes
+    .filter((p) => p.isActive && p.stockRemaining !== null)
+    .reduce((sum, p) => sum + (p.stockRemaining ?? 0), 0);
+
+  const tiers: readonly ("high" | "medium" | "low" | "reduced")[] = [
+    "high",
+    "medium",
+    "low",
+    "reduced",
+  ];
+  const perfRows =
+    (perfRes.data as { quality_tier: string; load_ms: number | null }[] | null) ?? [];
+
+  const deviceTierMetrics = tiers.map((tier) => {
+    const matching = perfRows.filter((r) => r.quality_tier === tier);
+    const withLoad = matching.filter((r) => typeof r.load_ms === "number");
+    const avgLoadMs =
+      withLoad.length > 0
+        ? Math.round(withLoad.reduce((sum, r) => sum + (r.load_ms ?? 0), 0) / withLoad.length)
+        : 0;
+    return { tier, sessions: matching.length, avgLoadMs };
+  });
+
+  const analytics: AnalyticsSummary = {
+    funnel: {
+      invitesCreated: rawInvites.length,
+      invitesOpened: rawInvites.filter((i) => i.first_opened_at !== null || i.status === "used")
+        .length,
+      entriesSubmitted: participantMap.size,
+      spinsCompleted: validSpins.length,
+    },
+    budget: {
+      budgetCapPhp: mappedEvent.budgetCapPhp,
+      totalAwardedPhp,
+      totalSentPhp,
+      totalPendingPhp,
+      remainingStockFinite,
+    },
+    prizeDistribution: mappedPrizes.map((p) => ({
+      prizeId: p.id,
+      rewardType: p.rewardType ?? "cash",
+      label: p.tierName.en,
+      color: p.color,
+      amountPhp: p.amountPhp,
+      winCount: validSpins.filter((s) => s.prizeId === p.id).length,
+      stockRemaining: p.stockRemaining,
+    })),
+    payoutCounts: {
+      pending: mappedParticipants.filter((p) => p.payoutStatus === "pending").length,
+      sent: mappedParticipants.filter((p) => p.payoutStatus === "sent").length,
+      failed: mappedParticipants.filter((p) => p.payoutStatus === "failed").length,
+      void: mappedParticipants.filter((p) => p.payoutStatus === "void").length,
+    },
+    deviceTierMetrics,
+  };
+
+  return {
+    event: mappedEvent,
+    prizes: mappedPrizes,
+    invites: mappedInvites,
+    participants: mappedParticipants,
+    auditLogs: mappedAuditLogs,
+    analytics,
+  };
+}
+
+export async function repoUpdateAdminEventConfig(
+  payload: Partial<DynamicEventConfig>,
+  actorId: string | null,
+): Promise<DynamicEventConfig> {
+  if (!isSupabaseConfigured()) {
+    return updateAdminEventConfig(payload);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return updateAdminEventConfig(payload);
+  }
+
+  const eventRow = await fetchActiveEventRow(service);
+  if (!eventRow) {
+    return updateAdminEventConfig(payload);
+  }
+
+  const currentContent = parseEventContent(eventRow.content);
+  const currentSettings = parseEventSettings(eventRow.settings);
+
+  const nextContent = parseEventContent({
+    title: payload.content?.title ?? currentContent.title,
+    greeting: payload.content?.subtitle ?? currentContent.greeting,
+    wallTitle: payload.content?.wallTitle ?? currentContent.wallTitle,
+    resultHeadline: payload.content?.resultHeadline ?? currentContent.resultHeadline,
+  });
+
+  const nextSettings = parseEventSettings({
+    ...currentSettings,
+    showAmounts: payload.settings?.showAmounts ?? currentSettings.showAmounts,
+    soundsEnabled: payload.settings?.soundsEnabled ?? currentSettings.soundsEnabled,
+    showGuardianField: payload.settings?.showGuardianField ?? currentSettings.showGuardianField,
+  });
+
+  const nextStatus = payload.status ?? toEventStatus(eventRow.status);
+  const nextBudgetCap = payload.budgetCapPhp ?? eventRow.budget_cap_php;
+
+  const { data: updatedRow } = await service
+    .from("events")
+    .update({
+      status: nextStatus,
+      budget_cap_php: nextBudgetCap,
+      content: nextContent,
+      settings: nextSettings,
+      ends_at: payload.endsAtIso ?? eventRow.ends_at,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", eventRow.id)
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .single();
+
+  await writeAuditLog(
+    service,
+    actorId,
+    "event_config_updated",
+    `Updated event '${nextContent.title.en}' (Status: ${nextStatus.toUpperCase()}, Budget Cap: ${formatPesos(nextBudgetCap)})`,
+    { event_id: eventRow.id, status: nextStatus, budget_cap_php: nextBudgetCap },
+  );
+
+  return mapEventRow((updatedRow as EventRow | null) ?? eventRow);
+}
+
+export async function repoSaveAdminPrizePool(
+  prizes: PrizeTierItem[],
+  actorId: string | null,
+): Promise<PrizeTierItem[]> {
+  if (!isSupabaseConfigured()) {
+    return saveAdminPrizePool(prizes);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return saveAdminPrizePool(prizes);
+  }
+
+  const eventRow = await fetchActiveEventRow(service);
+  if (!eventRow) {
+    return saveAdminPrizePool(prizes);
+  }
+
+  const { data: existingRows } = await service
+    .from("prizes")
+    .select("id")
+    .eq("event_id", eventRow.id);
+
+  const existingIds = new Set(((existingRows as { id: string }[] | null) ?? []).map((r) => r.id));
+  const retainedIds = new Set<string>();
+
+  for (let idx = 0; idx < prizes.length; idx++) {
+    const item = prizes[idx];
+    if (!item) continue;
+    const rowPayload = {
+      event_id: eventRow.id,
+      reward_type: item.rewardType ?? "cash",
+      label: item.label,
+      tier_name: item.tierName,
+      amount_php: Math.max(0, Math.round(item.amountPhp)),
+      weight: Math.max(0, Number(item.weight)),
+      stock_total: item.stockTotal,
+      stock_remaining: item.stockRemaining,
+      color: item.color,
+      sort_order: idx,
+      is_active: item.isActive,
+    };
+
+    if (isUuid(item.id) && existingIds.has(item.id)) {
+      retainedIds.add(item.id);
+      await service.from("prizes").update(rowPayload).eq("id", item.id);
+    } else {
+      const { data: inserted } = await service
+        .from("prizes")
+        .insert(rowPayload)
+        .select("id")
+        .single();
+      if (inserted?.id) {
+        retainedIds.add(inserted.id);
+      }
+    }
+  }
+
+  // Delete removed prizes; if a prize is referenced by historical spins (FK restrict), deactivate it safely.
+  for (const oldId of existingIds) {
+    if (!retainedIds.has(oldId)) {
+      const { error: delErr } = await service.from("prizes").delete().eq("id", oldId);
+      if (delErr) {
+        await service.from("prizes").update({ is_active: false, weight: 0 }).eq("id", oldId);
+      }
+    }
+  }
+
+  const { data: refreshedRows } = await service
+    .from("prizes")
+    .select(
+      "id, event_id, reward_type, label, tier_name, amount_php, weight, stock_total, stock_remaining, color, sort_order, is_active",
+    )
+    .eq("event_id", eventRow.id)
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  const mapped = mapPrizeRows((refreshedRows as PrizeRow[] | null) ?? []);
+  await writeAuditLog(
+    service,
+    actorId,
+    "prize_pool_updated",
+    `Updated prize pool (${mapped.filter((p) => p.isActive).length} active wheel segments)`,
+    { event_id: eventRow.id, count: mapped.length },
+  );
+
+  return mapped;
+}
+
+export async function repoCreateAdminInvite(
+  params: { nicknameHint: string; expiresAtIso: string | null; customCode?: string },
+  actorId: string | null,
+): Promise<InviteRecord> {
+  if (!isSupabaseConfigured()) {
+    return createAdminInvite(params);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return createAdminInvite(params);
+  }
+
+  const eventRow = await fetchActiveEventRow(service);
+  if (!eventRow) {
+    return createAdminInvite(params);
+  }
+
+  // Generate >= 40-bit high-entropy code; store ONLY SHA-256 hash + masked hint in Postgres (`GEMINI.md` §4 #7)
+  const rawCode = params.customCode?.trim()
+    ? formatInviteCode(params.customCode)
+    : generateInviteCode(10);
+  const normalized = normalizeInviteCode(rawCode);
+  const hashed = hashInviteCode(rawCode);
+  const codeHint = maskInviteCode(rawCode);
+  const nickname = params.nicknameHint.trim() || "Guest Invitee";
+
+  const { data: inserted, error } = await service
+    .from("invites")
+    .insert({
+      event_id: eventRow.id,
+      code_hash: hashed,
+      code_hint: codeHint,
+      nickname_hint: nickname,
+      status: "unused",
+      expires_at: params.expiresAtIso,
+    })
+    .select("id, status, expires_at, used_at, created_at")
+    .single();
+
+  if (error || !inserted) {
+    throw new Error(error?.message ?? "Failed to create invite.");
+  }
+
+  await writeAuditLog(
+    service,
+    actorId,
+    "invite_generated",
+    `Generated invite ${codeHint} for '${nickname}'`,
+    { invite_id: inserted.id, code_hint: codeHint },
+  );
+
+  // Plaintext `codeDisplay` is returned once in this action response for copy/QR pass generation.
+  return {
+    id: inserted.id,
+    codeDisplay: rawCode,
+    codeNormalized: normalized,
+    codeHash: hashed,
+    nicknameHint: nickname,
+    status: inserted.status,
+    expiresAtIso: inserted.expires_at,
+    usedAtIso: inserted.used_at,
+    createdAtIso: inserted.created_at,
+  };
+}
+
+export async function repoUpdateAdminInviteStatus(
+  params: { inviteId: string; action: "revoke" | "restore" | "extend7d" },
+  actorId: string | null,
+): Promise<InviteRecord | null> {
+  if (!isSupabaseConfigured()) {
+    return updateAdminInviteStatus(params);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return updateAdminInviteStatus(params);
+  }
+
+  const { data: existing } = await service
+    .from("invites")
+    .select("id, code_hash, code_hint, nickname_hint, status, expires_at, used_at, created_at")
+    .eq("id", params.inviteId)
+    .maybeSingle();
+
+  if (!existing) {
+    return null;
+  }
+
+  const patch: Record<string, unknown> = {};
+  if (params.action === "revoke") {
+    patch.status = "revoked";
+  } else if (params.action === "restore") {
+    patch.status = "unused";
+  } else if (params.action === "extend7d") {
+    const baseMs = existing.expires_at ? new Date(existing.expires_at).getTime() : Date.now();
+    patch.expires_at = new Date(
+      Math.max(Date.now(), baseMs) + 7 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    if (existing.status === "revoked") {
+      patch.status = "unused";
+    }
+  }
+
+  const { data: updated } = await service
+    .from("invites")
+    .update(patch)
+    .eq("id", params.inviteId)
+    .select("id, code_hash, code_hint, nickname_hint, status, expires_at, used_at, created_at")
+    .single();
+
+  if (!updated) {
+    return null;
+  }
+
+  const codeHint = updated.code_hint ?? `${updated.code_hash.slice(0, 4).toUpperCase()}-••••`;
+  await writeAuditLog(
+    service,
+    actorId,
+    `invite_${params.action}`,
+    `Invite ${codeHint} (${updated.nickname_hint ?? "Guest"}) → ${params.action.toUpperCase()}`,
+    { invite_id: updated.id, action: params.action },
+  );
+
+  return {
+    id: updated.id,
+    codeDisplay: codeHint,
+    codeNormalized: updated.code_hash.slice(0, 8).toUpperCase(),
+    codeHash: updated.code_hash,
+    nicknameHint: updated.nickname_hint ?? "Guest Invitee",
+    status: updated.status,
+    expiresAtIso: updated.expires_at,
+    usedAtIso: updated.used_at,
+    createdAtIso: updated.created_at,
+  };
+}
+
+export async function repoUpdateAdminParticipantPayout(
+  params: { spinId: string; payoutStatus: PayoutStatus; payoutRef?: string },
+  actorId: string | null,
+): Promise<AdminParticipantRecord | null> {
+  if (!isSupabaseConfigured()) {
+    return updateAdminParticipantPayout(params);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return updateAdminParticipantPayout(params);
+  }
+
+  const patch: Record<string, unknown> = {
+    payout_status: params.payoutStatus,
+  };
+  if (params.payoutRef !== undefined) {
+    patch.payout_ref = params.payoutRef.trim();
+  }
+  if (params.payoutStatus === "sent") {
+    patch.paid_at = new Date().toISOString();
+  }
+
+  const { data: updatedSpin } = await service
+    .from("spins")
+    .update(patch)
+    .eq("id", params.spinId)
+    .select("id")
+    .maybeSingle();
+
+  if (!updatedSpin) {
+    return null;
+  }
+
+  const snap = await repoGetAdminDashboardSnapshot();
+  const matched = snap.participants.find((p) => p.spinId === params.spinId) ?? null;
+
+  if (matched) {
+    await writeAuditLog(
+      service,
+      actorId,
+      `payout_${params.payoutStatus}`,
+      `Marked ${matched.displayName} (${formatPesos(matched.amountPhp)}) as ${params.payoutStatus.toUpperCase()}${matched.payoutRef ? ` • Ref ${matched.payoutRef}` : ""}`,
+      { spin_id: params.spinId, payout_status: params.payoutStatus, payout_ref: matched.payoutRef },
+    );
+  }
+
+  return matched;
+}
+
+export async function repoEditAdminParticipantDetails(
+  params: { spinId: string; displayName: string; gcashNumberFull: string },
+  actorId: string | null,
+): Promise<AdminParticipantRecord | null> {
+  if (!isSupabaseConfigured()) {
+    return editAdminParticipantDetails(params);
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return editAdminParticipantDetails(params);
+  }
+
+  const { data: spinRow } = await service
+    .from("spins")
+    .select("participant_id")
+    .eq("id", params.spinId)
+    .maybeSingle();
+
+  if (!spinRow) {
+    return null;
+  }
+
+  const normalized = normalizeGcash(params.gcashNumberFull);
+  const masked = maskGcash(normalized);
+  const cleanName = params.displayName.trim();
+
+  await service
+    .from("participants")
+    .update({ display_name: cleanName, gcash_masked: masked })
+    .eq("id", spinRow.participant_id);
+
+  await service
+    .from("participant_private")
+    .update({ gcash_number: normalized })
+    .eq("participant_id", spinRow.participant_id);
+
+  // Never log full GCash numbers in audit logs (`GEMINI.md` §4 #4)
+  await writeAuditLog(
+    service,
+    actorId,
+    "participant_edited",
+    `Updated participant details for '${cleanName}' (${masked})`,
+    { participant_id: spinRow.participant_id, gcash_masked: masked },
+  );
+
+  const snap = await repoGetAdminDashboardSnapshot();
+  return snap.participants.find((p) => p.spinId === params.spinId) ?? null;
+}

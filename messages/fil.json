@@ -1,0 +1,72 @@
+{
+  "common": {
+    "appName": "Spin the Wheel",
+    "tapToBegin": "I-tap para magsimula",
+    "skip": "Laktawan",
+    "mute": "I-mute ang tunog",
+    "unmute": "Buksan ang tunog",
+    "languageToggle": "FIL",
+    "offlineSaved": "Offline mode — naka-save ang iyong detalye at kusang ipapadala kapag may koneksyon na.",
+    "offlineDraftSynced": "Online na ulit — handa nang kumpirmahin at paikutin ang iyong naka-save na registration.",
+    "waitingForSignal": "Naghihintay ng koneksyon bago umikot…",
+    "clearMyDetails": "Burahin ang detalye",
+    "backToRegistration": "Bumalik sa Registration",
+    "backToEdit": "Baguhin ang Detalye",
+    "confirmAndProceed": "Kumpirmahin at Magpatuloy"
+  },
+  "intro": {
+    "badgeLabel": "Opisyal na Event • {code}",
+    "greetingDefault": "Welcome sa Prize Wheel",
+    "subtitleDefault": "Kumpletuhin ang iyong detalye sa ibaba para sa iyong verified one-time spin.",
+    "enterDetailsCta": "Magsimula"
+  },
+  "entry": {
+    "cardTitle": "Pagpaparehistro ng Kalahok",
+    "cardSubtitle": "Ilagay ang iyong pangalan at GCash number para sa pagpapadala ng premyo.",
+    "nameLabel": "Buong Pangalan",
+    "namePlaceholder": "hal. Alex Rivera",
+    "gcashLabel": "GCash Number",
+    "gcashPlaceholder": "0917 123 4567",
+    "guardianLabel": "Guardian / Kinatawan (Opsyonal)",
+    "guardianPlaceholder": "hal. Maria Rivera",
+    "consentLabel": "Kinukumpirma ko na tama ang mga detalyeng ito at pumapayag akong gamitin ito sa pagpapadala ng premyo. Mananatiling naka-mask sa publiko ang aking numero.",
+    "continueToConfirm": "Suriin ang Detalye",
+    "confirmSheetTitle": "Kumpirmahin ang Iyong Detalye",
+    "confirmSheetHint": "Pakisuri nang mabuti ang iyong GCash number bago magpatuloy. Hindi na maibabalik ang naipadalang transfer."
+  },
+  "validation": {
+    "nameRequired": "Pakilagay ang iyong pangalan (hindi bababa sa 2 letra).",
+    "nameTooLong": "Panatilihing hanggang 50 characters lang ang pangalan.",
+    "nameInvalidChars": "Gumamit lamang ng mga letra (kasama ang Ñ/ñ), space, gitling (-), tuldok (.), o kudlit (').",
+    "nameRepeatedPunctuation": "Pakitanggal ang magkakasunod na bantas.",
+    "gcashInvalid": "Pakilagay ang kumpletong 11-digit mobile number na nagsisimula sa 09.",
+    "consentRequired": "Paki-check ang pahintulot sa itaas upang makapagpatuloy."
+  },
+  "spin": {
+    "readyToSpin": "Paikutin ang Roleta",
+    "spinning": "Umiikot na ang roleta…",
+    "youWon": "Nakuha Mo ang Premyo",
+    "giftUnlocked": "Nanalo Ka ng Regalo",
+    "tryAgainTitle": "Libreng Ulit na Ikot!",
+    "tryAgainBody": "Hindi pa nabawas ang iyong invite — umikot ulit ngayon para sa pagkakataong manalo!",
+    "spinAgainCta": "Umikot Ulit",
+    "noPrizeTitle": "Bawi sa Susunod",
+    "noPrizeBody": "Maraming salamat sa paglahok! Maligayang Pasko at manigong bagong taon.",
+    "viewWall": "Tingnan ang Winners Board",
+    "alreadySpunNotice": "Nagamit na ang one-time spin para sa invite na ito. Narito ang naitalang resulta."
+  },
+  "wall": {
+    "title": "Winners Board",
+    "subtitle": "Listahan ng mga verified na kalahok at napanalunang premyo. Naka-mask ang numero para sa privacy.",
+    "emptyState": "Wala pang naitatalang spin."
+  },
+  "invite": {
+    "expiredTitle": "Nag-expire na ang invite link na ito",
+    "expiredBody": "Makipag-ugnayan sa event organizer para ma-extend o mabigyan ng bagong link.",
+    "revokedTitle": "Hindi na aktibo ang invite link na ito",
+    "revokedBody": "Na-deactivate na ng event organizer ang imbitasyong ito. Maaari mo pa ring tingnan ang Winners Board sa ibaba.",
+    "invalidTitle": "Hindi mahanap ang invite link",
+    "invalidBody": "Pakisuri muli ang iyong invite link o i-scan ulit ang QR code.",
+    "openPreviewCta": "Buksan ang Main Stage"
+  }
+}

@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+:root {
+  /* Time-of-Day Dynamic Radial Background Variables */
+  --bg-inner: #0b8a78;
+  --bg-mid: #044e3b;
+  --bg-outer: #011411;
+
+  /* Professional Studio Design Tokens */
+  --color-surface-base: #06131c;
+  --color-surface-elevated: #0f2537;
+  --color-accent-gold: #e5b84b;
+  --color-accent-amber: #f59e0b;
+  --color-accent-primary: #3b82f6;
+  --color-accent-success: #10b981;
+  --color-text-primary: #f8fafc;
+  --color-text-muted: rgba(248, 250, 252, 0.74);
+  --color-surface-glass: rgba(8, 20, 32, 0.66);
+  --color-border-subtle: rgba(255, 255, 255, 0.2);
+
+  /* Motion duration tokens (ms) */
+  --dur-micro: 120ms;
+  --dur-short: 240ms;
+  --dur-medium: 480ms;
+  --dur-long: 900ms;
+
+  /* Motion easing curves */
+  --ease-out-cinematic: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-cinematic: cubic-bezier(0.7, 0, 0.84, 0);
+
+  /* prompt.md Exact Typography & Frosted Glass UI Tokens */
+  --cms-bg-inner: #0b8a78;
+  --cms-bg-mid: #044e3b;
+  --cms-bg-outer: #011411;
+  --cms-surface: rgba(255, 255, 255, 0.08);
+  --cms-surface-subtle: rgba(0, 0, 0, 0.35);
+  --cms-surface-hover: rgba(255, 255, 255, 0.14);
+  --cms-border: rgba(255, 255, 255, 0.18);
+  --cms-border-strong: rgba(251, 207, 232, 0.55);
+  --cms-text: #ffffff;
+  --cms-text-muted: rgba(255, 255, 255, 0.72);
+  --cms-text-subtle: rgba(255, 255, 255, 0.52);
+  --cms-accent: #fbcfe8;
+  --cms-accent-hover: #f9a8d4;
+  --cms-accent-ink: #011d17;
+  --cms-accent-soft: rgba(251, 207, 232, 0.16);
+  --cms-accent-border: rgba(251, 207, 232, 0.42);
+  --cms-rail-from: rgba(0, 0, 0, 0.48);
+  --cms-rail-to: rgba(0, 0, 0, 0.64);
+  /* Sleek Overlay Surface for Popovers, Dropdowns & Tooltips */
+  --cms-popover-bg: rgba(4, 30, 25, 0.96);
+  --cms-card-shadow: 0 8px 32px rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* prompt.md Blue Theme ("Zero Lime" / Sapphire Mode) */
+[data-cms-theme="blue"] {
+  --cms-bg-inner: #0b4f8a;
+  --cms-bg-mid: #04294e;
+  --cms-bg-outer: #010c14;
+  --cms-popover-bg: rgba(5, 26, 52, 0.96);
+}
+
+.prompt-radial-bg {
+  background: radial-gradient(
+    circle at center,
+    var(--cms-bg-inner) 0%,
+    var(--cms-bg-mid) 50%,
+    var(--cms-bg-outer) 100%
+  );
+  transition: background 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.font-heading-galada {
+  font-family: var(--font-heading), cursive;
+  font-weight: 400;
+  line-height: 0.95;
+}
+
+.font-display-condensed {
+  font-family: var(--font-display), var(--font-nav), sans-serif;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  font-weight: 700;
+}
+
+.font-nav-manrope {
+  font-family: var(--font-nav), var(--font-sans), sans-serif;
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Sleek Glass ScrollArea Styling (WebKit + Firefox, forces dark scrollbar track) */
+.custom-scroll-area {
+  color-scheme: dark;
+}
+
+@supports (-moz-appearance: none) {
+  .custom-scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(251, 207, 232, 0.36) transparent;
+  }
+}
+
+.custom-scroll-area::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scroll-area::-webkit-scrollbar-thumb {
+  background: rgba(251, 207, 232, 0.32);
+  border-radius: 9999px;
+}
+
+.custom-scroll-area::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 207, 232, 0.58);
+}
+
+/* Remove native browser up/down arrows on number inputs globally */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Custom Color Picker Range Slider Styling */
+.color-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid rgba(251, 207, 232, 0.7);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.color-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid rgba(251, 207, 232, 0.7);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.color-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.color-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+@keyframes floatUpOrb {
+  0% {
+    transform: translateY(0) translateX(0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.42;
+  }
+  88% {
+    opacity: 0.38;
+  }
+  100% {
+    transform: translateY(-110dvh) translateX(32px) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--color-border-subtle);
+  }
+
+  html,
+  body {
+    background: radial-gradient(
+      circle at 50% 42%,
+      var(--bg-inner) 0%,
+      var(--bg-mid) 54%,
+      var(--bg-outer) 100%
+    );
+    color: var(--color-text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    height: 100dvh;
+    width: 100%;
+    transition: background 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Ensure Next.js dev indicator badge at bottom-left is always hidden */
+  nextjs-portal,
+  [data-nextjs-toast],
+  [data-nextjs-dev-tools-button] {
+    display: none !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent-gold);
+    outline-offset: 2px;
+  }
+}
