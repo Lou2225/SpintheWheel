@@ -65,6 +65,7 @@ export function AdminDashboard() {
   const [otpEmail, setOtpEmail] = useState("");
   const [otpToken, setOtpToken] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [showOtpInput, setShowOtpInput] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -99,6 +100,18 @@ export function AdminDashboard() {
       }
     } catch {
       // Ignore storage errors
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const callbackErr = params.get("authError");
+    if (callbackErr === "expired") {
+      setAuthError(
+        "That sign-in link has expired or was already used. Request a fresh link below.",
+      );
+      window.history.replaceState({}, "", "/admin");
+    } else if (callbackErr === "unauthorized") {
+      setAuthError("This email account is not in the authorized admins allowlist.");
+      window.history.replaceState({}, "", "/admin");
     }
 
     void getAdminAuthStatusAction().then((res) => {
@@ -161,7 +174,7 @@ export function AdminDashboard() {
     setAuthError(null);
 
     if (authMode === "supabase") {
-      if (!otpSent) {
+      if (!otpSent || !showOtpInput) {
         if (!otpEmail.trim()) {
           setAuthError("Please enter your allowlisted admin email address.");
           return;
@@ -174,7 +187,7 @@ export function AdminDashboard() {
           return;
         }
         setOtpSent(true);
-        toast("Verification code & magic link sent to your email.");
+        toast("Sign-in link sent! Check your inbox and click Sign in.");
         return;
       }
 
@@ -192,6 +205,7 @@ export function AdminDashboard() {
       setAdminEmailDisplay(otpEmail.trim());
       setOtpToken("");
       setOtpSent(false);
+      setShowOtpInput(false);
       setIsUnlocked(true);
       void loadSnapshot();
       return;
@@ -274,7 +288,7 @@ export function AdminDashboard() {
                 <FormField
                   htmlFor="admin-route-email"
                   label="Admin Email"
-                  error={!otpSent ? authError : null}
+                  error={!showOtpInput ? authError : null}
                   errorId="admin-route-email-err"
                 >
                   <Input
@@ -284,7 +298,7 @@ export function AdminDashboard() {
                     icon={Mail}
                     value={otpEmail}
                     disabled={otpSent}
-                    hasError={!otpSent && Boolean(authError)}
+                    hasError={!showOtpInput && Boolean(authError)}
                     onChange={(e) => {
                       setOtpEmail(e.target.value);
                       if (authError) setAuthError(null);
@@ -294,9 +308,21 @@ export function AdminDashboard() {
                 </FormField>
 
                 {otpSent && (
+                  <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3.5 text-xs leading-relaxed text-emerald-100">
+                    <p className="font-semibold text-white">Check your inbox</p>
+                    <p className="mt-1 text-emerald-100/85">
+                      Open the email titled{" "}
+                      <strong className="text-white">Your sign-in link</strong> and click{" "}
+                      <strong className="text-white">Sign in</strong> — you&apos;ll land straight in
+                      the Admin Studio.
+                    </p>
+                  </div>
+                )}
+
+                {otpSent && showOtpInput && (
                   <FormField
                     htmlFor="admin-route-otp"
-                    label="6-Digit Email Verification Code"
+                    label="6-Digit Verification Code (Custom SMTP)"
                     error={authError}
                     errorId="admin-route-otp-err"
                   >
@@ -330,27 +356,46 @@ export function AdminDashboard() {
                     <ShieldCheck className="h-4 w-4 shrink-0" />
                     <span>
                       {isVerifying
-                        ? "Verifying…"
-                        : otpSent
-                          ? "Verify & Enter Studio"
-                          : "Send Verification Code"}
+                        ? showOtpInput
+                          ? "Verifying…"
+                          : "Sending Link…"
+                        : !otpSent
+                          ? "Send Sign-In Link"
+                          : showOtpInput
+                            ? "Verify Code & Enter Studio"
+                            : "Resend Sign-In Link"}
                     </span>
                   </Button>
 
                   {otpSent && (
-                    <Button
-                      type="button"
-                      variant="cmsPill"
-                      size="sm"
-                      fullWidth
-                      onClick={() => {
-                        setOtpSent(false);
-                        setOtpToken("");
-                        setAuthError(null);
-                      }}
-                    >
-                      Use a different email
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="cmsPill"
+                        size="sm"
+                        fullWidth
+                        onClick={() => {
+                          setShowOtpInput((prev) => !prev);
+                          setAuthError(null);
+                        }}
+                      >
+                        {showOtpInput ? "Use Magic Link" : "Have a 6-digit code?"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="cmsPill"
+                        size="sm"
+                        fullWidth
+                        onClick={() => {
+                          setOtpSent(false);
+                          setShowOtpInput(false);
+                          setOtpToken("");
+                          setAuthError(null);
+                        }}
+                      >
+                        Change email
+                      </Button>
+                    </div>
                   )}
                 </div>
               </form>
