@@ -33,20 +33,31 @@ export interface TurnstileWidgetProps {
   onVerify: (token: string) => void;
   /** Invoked when a previously issued token expires. */
   onExpire?: () => void;
+  /** Invoked when Cloudflare Turnstile fails to initialize (e.g. hostname mismatch). */
+  onError?: () => void;
+  /** Widget display mode. */
+  appearance?: "always" | "execute" | "interaction-only";
   /** Optional className for container placement. */
   className?: string;
 }
 
 /**
- * Lightweight zero-dependency Cloudflare Turnstile wrapper (~1 KB) mounted on the guest Confirm step.
- * Uses `appearance="interaction-only"` so normal human guests see no intrusive puzzle.
+ * Lightweight zero-dependency Cloudflare Turnstile wrapper (~1 KB) mounted on the guest Confirm & Stage steps.
  */
-export function TurnstileWidget({ onVerify, onExpire, className }: TurnstileWidgetProps) {
+export function TurnstileWidget({
+  onVerify,
+  onExpire,
+  onError,
+  appearance = "interaction-only",
+  className,
+}: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onVerifyRef = useRef(onVerify);
   const onExpireRef = useRef(onExpire);
+  const onErrorRef = useRef(onError);
   onVerifyRef.current = onVerify;
   onExpireRef.current = onExpire;
+  onErrorRef.current = onError;
 
   useEffect(() => {
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || TURNSTILE_TEST_SITE_KEY;
@@ -69,7 +80,7 @@ export function TurnstileWidget({ onVerify, onExpire, className }: TurnstileWidg
       widgetId = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: "dark",
-        appearance: "interaction-only",
+        appearance,
         callback: (token) => onVerifyRef.current(token),
         "expired-callback": () => onExpireRef.current?.(),
         "error-callback": () => {
@@ -77,6 +88,7 @@ export function TurnstileWidget({ onVerify, onExpire, className }: TurnstileWidg
             onVerifyRef.current("XXXX.DUMMY.TOKEN.XXXX");
           } else {
             onExpireRef.current?.();
+            onErrorRef.current?.();
           }
         },
       });
@@ -119,7 +131,7 @@ export function TurnstileWidget({ onVerify, onExpire, className }: TurnstileWidg
         window.turnstile.remove(widgetId);
       }
     };
-  }, []);
+  }, [appearance]);
 
   return <div ref={containerRef} className={className} />;
 }

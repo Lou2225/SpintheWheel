@@ -1068,6 +1068,23 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                         className="mb-2 flex justify-center"
                       />
 
+                      {!turnstileToken && !isLockedOneTimeSpin && !isEventClosed && !isOffline && (
+                        <TurnstileWidget
+                          appearance="always"
+                          onVerify={(token) => {
+                            setTurnstileToken(token);
+                            setStageError(null);
+                          }}
+                          onExpire={() => setTurnstileToken("")}
+                          onError={() =>
+                            setStageError(
+                              "Security widget failed to load. Check Turnstile hostname settings.",
+                            )
+                          }
+                          className="mb-2 flex justify-center"
+                        />
+                      )}
+
                       <Button
                         variant="primary"
                         size="lg"
@@ -1589,8 +1606,16 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                       </div>
 
                       <TurnstileWidget
-                        onVerify={setTurnstileToken}
+                        onVerify={(token) => {
+                          setTurnstileToken(token);
+                          setStageError(null);
+                        }}
                         onExpire={() => setTurnstileToken("")}
+                        onError={() =>
+                          setStageError(
+                            "Security widget failed to load. Check Turnstile hostname settings.",
+                          )
+                        }
                         className="mt-3 flex justify-center"
                       />
 
