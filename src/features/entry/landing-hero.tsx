@@ -1338,13 +1338,13 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                       noValidate
                       className="w-full rounded-2xl border border-white/20 bg-[var(--color-surface-glass)] p-4 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:p-6"
                     >
-                      <div className="mb-3 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent-gold)] sm:text-sm">
+                      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[var(--color-accent-gold)] sm:text-sm">
                           <Award className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          <span>{messages.entry.cardTitle}</span>
+                          <span className="truncate">{messages.entry.cardTitle}</span>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0 sm:gap-1.5">
                           {(hasSavedDraft ||
                             Boolean(
                               displayName.trim() || gcashInput.trim() || guardianName.trim(),
@@ -1354,6 +1354,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                               size="sm"
                               onClick={handleClearSavedDetails}
                               title={messages.common.clearMyDetails}
+                              className="min-w-0 flex-1 sm:flex-none"
                             >
                               <Trash2 className="h-3 w-3 shrink-0 text-rose-300" />
                               <span className="truncate text-[11px]">
@@ -1367,9 +1368,9 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                             variant="accentPill"
                             size="sm"
                             onClick={handleOpenWall}
-                            className="lg:hidden"
+                            className="min-w-0 flex-1 lg:hidden"
                           >
-                            <span>{messages.wall.title} →</span>
+                            <span className="truncate">{messages.wall.title} →</span>
                           </Button>
                         </div>
                       </div>
