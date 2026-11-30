@@ -125,22 +125,13 @@ export function GuestPreloader({
       aria-live="polite"
       aria-label="Loading Spin the Wheel"
     >
-      {/* Split Curtain Panels (slide apart on reveal, fade on reduced-motion) */}
+      {/* Full-Screen Curtain (slides upward on reveal, fades on reduced-motion) */}
       <motion.div
         aria-hidden="true"
-        className="absolute inset-y-0 left-0 w-1/2 border-r border-[#f5b841]/25 bg-[radial-gradient(circle_at_100%_45%,rgba(30,41,59,0.96)_0%,rgba(9,13,22,0.99)_75%)] shadow-[8px_0_32px_rgba(0,0,0,0.65)]"
-        initial={{ x: "0%", opacity: 1 }}
+        className="absolute inset-0 border-b border-[#f5b841]/30 bg-[radial-gradient(circle_at_50%_40%,rgba(30,41,59,0.97)_0%,rgba(9,13,22,0.995)_75%)] shadow-[0_12px_40px_rgba(0,0,0,0.7)]"
+        initial={{ y: "0%", opacity: 1 }}
         animate={
-          isRevealing ? (reducedMotion ? { opacity: 0 } : { x: "-100%" }) : { x: "0%", opacity: 1 }
-        }
-        transition={{ duration: reducedMotion ? 0.25 : 0.78, ease: [0.16, 1, 0.3, 1] }}
-      />
-      <motion.div
-        aria-hidden="true"
-        className="absolute inset-y-0 right-0 w-1/2 border-l border-[#f5b841]/25 bg-[radial-gradient(circle_at_0%_45%,rgba(30,41,59,0.96)_0%,rgba(9,13,22,0.99)_75%)] shadow-[-8px_0_32px_rgba(0,0,0,0.65)]"
-        initial={{ x: "0%", opacity: 1 }}
-        animate={
-          isRevealing ? (reducedMotion ? { opacity: 0 } : { x: "100%" }) : { x: "0%", opacity: 1 }
+          isRevealing ? (reducedMotion ? { opacity: 0 } : { y: "-100%" }) : { y: "0%", opacity: 1 }
         }
         transition={{ duration: reducedMotion ? 0.25 : 0.78, ease: [0.16, 1, 0.3, 1] }}
       />

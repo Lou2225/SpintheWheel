@@ -456,37 +456,85 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
 
             <div className="flex min-w-0 items-center gap-1 rounded-xl border border-white/10 bg-black/25 px-2.5 py-1 sm:border-0 sm:bg-transparent sm:p-0">
               <span className="truncate text-white/65">Stock:</span>
-              <strong className="shrink-0 font-mono-tech text-emerald-300">
+              <strong
+                className={`shrink-0 font-mono-tech ${
+                  event.budgetCapPhp > 0 && finiteLiabilityPhp > event.budgetCapPhp
+                    ? "text-rose-300"
+                    : "text-emerald-300"
+                }`}
+              >
                 {formatPesos(finiteLiabilityPhp)}
               </strong>
               <span className="hidden text-white/45 sm:inline">
                 / Cap {formatPesos(event.budgetCapPhp)}
               </span>
+              {event.budgetCapPhp > 0 && finiteLiabilityPhp > event.budgetCapPhp && (
+                <span className="hidden rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-rose-200 sm:inline">
+                  Over cap
+                </span>
+              )}
               <InfoTooltip content="Total peso liability of finite cash tiers vs. this event's Budget Cap." />
             </div>
           </div>
         </div>
 
-        <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-black/45 p-0.5 sm:mt-2.5 sm:h-2.5">
-          {activeDraftPrizes.map((prize) => {
-            const effPct = (prize.weight / totalWeight) * 100;
-            return (
-              <Tooltip
-                key={prize.id}
-                side="bottom"
-                className="h-full"
-                content={`${prize.label.en || prize.tierName.en || "Wedge"} — ${effPct.toFixed(1)}% chance`}
+        {/* Dual Progress Bars: Win Chance Distribution + Stock vs. Budget Cap */}
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[10px] font-medium text-white/55">
+              <span>Odds Mix</span>
+              <span className="font-mono-tech text-white/75">{totalChanceDisplay}%</span>
+            </div>
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-black/50 p-0.5">
+              {activeDraftPrizes.map((prize) => {
+                const effPct = totalWeight > 0 ? (prize.weight / totalWeight) * 100 : 0;
+                if (effPct <= 0) return null;
+                return (
+                  <div
+                    key={prize.id}
+                    style={{ width: `${effPct}%`, backgroundColor: prize.color }}
+                    title={`${prize.label.en || prize.tierName.en || "Wedge"} — ${effPct.toFixed(1)}% chance`}
+                    className="h-full min-w-[4px] transition-all first:rounded-l-full last:rounded-r-full"
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[10px] font-medium text-white/55">
+              <span>Stock vs. Budget Cap</span>
+              <span
+                className={`font-mono-tech ${
+                  event.budgetCapPhp > 0 && finiteLiabilityPhp > event.budgetCapPhp
+                    ? "text-rose-300"
+                    : "text-emerald-300"
+                }`}
               >
-                <div
-                  style={{
-                    width: `${Math.max(4, effPct)}%`,
-                    backgroundColor: prize.color,
-                  }}
-                  className="h-full w-full transition-colors first:rounded-l-full last:rounded-r-full"
-                />
-              </Tooltip>
-            );
-          })}
+                {event.budgetCapPhp > 0
+                  ? `${Math.round((finiteLiabilityPhp / event.budgetCapPhp) * 100)}%`
+                  : "No cap"}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-black/50 p-0.5">
+              <div
+                className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
+                  event.budgetCapPhp > 0 && finiteLiabilityPhp > event.budgetCapPhp
+                    ? "bg-gradient-to-r from-amber-400 to-rose-400"
+                    : "bg-gradient-to-r from-emerald-400 to-[#fbcfe8]"
+                }`}
+                style={{
+                  transform: `scaleX(${
+                    event.budgetCapPhp > 0
+                      ? Math.min(1, Math.max(0, finiteLiabilityPhp / event.budgetCapPhp))
+                      : finiteLiabilityPhp > 0
+                        ? 1
+                        : 0
+                  })`,
+                }}
+              />
+            </div>
+          </div>
         </div>
       </SculptedCard>
 

@@ -772,85 +772,96 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
           ))}
 
           {/* Solid 3D Prize Wedges, Divider Blades, Boundary Pegs, and 3D Radial Prize Labels */}
-          {visualSlots.map((slot, index) => {
-            const { prize } = slot;
-            const startClockAngle = index * segmentArcRad;
-            const centerClockAngle = startClockAngle + segmentArcRad / 2;
-            const labelTex = segmentTextures[index];
-            const wedgeGroupRotZ = -startClockAngle;
+          {(() => {
+            // Dynamically fit the label pill inside the wedge's inner chord so it never
+            // overflows across divider blades when many wedges/slots are configured.
+            const rawHalfAngle = segmentArcRad / 2;
+            const maxTangentialAtMid = 2 * 0.82 * Math.sin(rawHalfAngle) * 0.84;
+            const labelHeight = Math.min(0.39, Math.max(0.14, maxTangentialAtMid));
+            const labelWidth = Math.min(0.78, Math.max(0.5, labelHeight * 2.35));
+            const labelRadius = labelWidth < 0.74 ? 1.06 : 0.98;
 
-            return (
-              <group key={slot.slotKey}>
-                <group rotation={[0, 0, wedgeGroupRotZ]}>
-                  <mesh position={[0, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                    <cylinderGeometry
-                      args={[1.56, 1.56, 0.1, 32, 1, false, Math.PI - segmentArcRad, segmentArcRad]}
-                    />
-                    <meshStandardMaterial
-                      ref={(el) => {
-                        wedgeMatRefs.current[index] = el;
-                      }}
-                      color={prize.color}
-                      emissive={prize.color}
-                      emissiveIntensity={0.14}
-                      roughness={0.3}
-                      metalness={0.24}
-                    />
-                  </mesh>
+            return visualSlots.map((slot, index) => {
+              const { prize } = slot;
+              const startClockAngle = index * segmentArcRad;
+              const centerClockAngle = startClockAngle + segmentArcRad / 2;
+              const labelTex = segmentTextures[index];
+              const wedgeGroupRotZ = -startClockAngle;
 
-                  <mesh position={[0, 0.8, 0.06]}>
-                    <boxGeometry args={[0.035, 1.54, 0.06]} />
-                    <meshStandardMaterial
-                      color={theme.wheelMaterials.bezelHex}
-                      metalness={0.88}
-                      roughness={0.2}
-                    />
-                  </mesh>
-                  <mesh position={[0, 1.56, 0.12]} rotation={[Math.PI / 2, 0, 0]}>
-                    <cylinderGeometry args={[0.042, 0.042, 0.14, 14]} />
-                    <meshStandardMaterial
-                      color={theme.tokens.textPrimary}
-                      emissive={theme.tokens.accentGold}
-                      emissiveIntensity={0.65}
-                      metalness={0.7}
-                      roughness={0.2}
-                    />
-                  </mesh>
-                </group>
+              return (
+                <group key={slot.slotKey}>
+                  <group rotation={[0, 0, wedgeGroupRotZ]}>
+                    <mesh position={[0, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                      <cylinderGeometry
+                        args={[
+                          1.56,
+                          1.56,
+                          0.1,
+                          32,
+                          1,
+                          false,
+                          Math.PI - segmentArcRad,
+                          segmentArcRad,
+                        ]}
+                      />
+                      <meshStandardMaterial
+                        ref={(el) => {
+                          wedgeMatRefs.current[index] = el;
+                        }}
+                        color={prize.color}
+                        emissive={prize.color}
+                        emissiveIntensity={0.14}
+                        roughness={0.3}
+                        metalness={0.24}
+                      />
+                    </mesh>
 
-                {labelTex && (
-                  <group rotation={[0, 0, -centerClockAngle]}>
-                    {/*
-                     * The label group counter-rotates to place the mesh at the
-                     * segment centre. The plane geometry faces +Z by default
-                     * (matching the wheel face). We rotate on Z so the texture
-                     * "up" direction points radially toward the rim (+Y of this
-                     * group). Segments in the bottom half (centerClockAngle > π)
-                     * would read upside-down, so we add an extra π flip there.
-                     */}
-                    <mesh
-                      position={[0, 0.98, 0.088]}
-                      rotation={[
-                        0,
-                        0,
-                        centerClockAngle > Math.PI ? Math.PI / 2 + Math.PI : Math.PI / 2,
-                      ]}
-                    >
-                      <planeGeometry args={[0.78, 0.39]} />
-                      <meshBasicMaterial
-                        map={labelTex}
-                        transparent
-                        depthWrite={false}
-                        polygonOffset
-                        polygonOffsetFactor={-2}
-                        polygonOffsetUnits={-2}
+                    <mesh position={[0, 0.8, 0.06]}>
+                      <boxGeometry args={[0.035, 1.54, 0.06]} />
+                      <meshStandardMaterial
+                        color={theme.wheelMaterials.bezelHex}
+                        metalness={0.88}
+                        roughness={0.2}
+                      />
+                    </mesh>
+                    <mesh position={[0, 1.56, 0.12]} rotation={[Math.PI / 2, 0, 0]}>
+                      <cylinderGeometry args={[0.042, 0.042, 0.14, 14]} />
+                      <meshStandardMaterial
+                        color={theme.tokens.textPrimary}
+                        emissive={theme.tokens.accentGold}
+                        emissiveIntensity={0.65}
+                        metalness={0.7}
+                        roughness={0.2}
                       />
                     </mesh>
                   </group>
-                )}
-              </group>
-            );
-          })}
+
+                  {labelTex && (
+                    <group rotation={[0, 0, -centerClockAngle]}>
+                      <mesh
+                        position={[0, labelRadius, 0.088]}
+                        rotation={[
+                          0,
+                          0,
+                          centerClockAngle > Math.PI ? Math.PI / 2 + Math.PI : Math.PI / 2,
+                        ]}
+                      >
+                        <planeGeometry args={[labelWidth, labelHeight]} />
+                        <meshBasicMaterial
+                          map={labelTex}
+                          transparent
+                          depthWrite={false}
+                          polygonOffset
+                          polygonOffsetFactor={-2}
+                          polygonOffsetUnits={-2}
+                        />
+                      </mesh>
+                    </group>
+                  )}
+                </group>
+              );
+            });
+          })()}
 
           {/* Center Multi-Stepped Brushed Gold Medallion Hub */}
           <mesh position={[0, 0, 0.07]} rotation={[Math.PI / 2, 0, 0]}>
