@@ -185,9 +185,12 @@ export function SettingsSecurityPanel({
     setSoundsEnabled(nextSettings.soundsEnabled);
     setShowGuardianField(nextSettings.showGuardianField);
 
-    const res = await updateAdminEventConfigAction({
-      settings: nextSettings,
-    });
+    const res = await updateAdminEventConfigAction(
+      {
+        settings: nextSettings,
+      },
+      event.id || undefined,
+    );
     if (res.ok) {
       await refreshPublicEventState();
       await onUpdated();
@@ -549,17 +552,17 @@ export function SettingsSecurityPanel({
                       aria-expanded={isExpanded}
                       className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-4 text-left transition-colors hover:bg-white/[0.04] sm:px-5"
                     >
-                      <div className="flex min-w-0 items-center gap-3.5">
+                      <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
                         <IconBadge icon={card.icon} variant={card.iconVariant} size="lg" />
                         <div className="min-w-0">
                           <p
-                            className={`font-nav-manrope truncate text-sm font-bold ${
+                            className={`font-nav-manrope text-sm font-bold leading-snug ${
                               isExpanded ? "text-[#fbcfe8]" : "text-white"
                             }`}
                           >
                             {card.title}
                           </p>
-                          <p className="mt-0.5 truncate text-xs text-white/65">
+                          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-white/65 sm:line-clamp-1">
                             {card.description}
                           </p>
                         </div>

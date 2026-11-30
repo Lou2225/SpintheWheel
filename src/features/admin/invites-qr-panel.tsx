@@ -488,11 +488,11 @@ export function InvitesQrPanel({
   };
 
   return (
-    <div className="flex flex-col gap-4 xl:min-h-0 xl:flex-1">
-      <div className="grid grid-cols-1 gap-5 xl:min-h-0 xl:flex-1 xl:grid-cols-12 xl:grid-rows-[minmax(0,1fr)]">
+    <div className="@container flex flex-col gap-4 xl:min-h-0 xl:flex-1">
+      <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-12 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:gap-5">
         {/* LEFT 8 COLS: Full-Height Invites Directory with Modal Generator Trigger */}
-        <SculptedCard className="flex flex-col xl:col-span-8 xl:min-h-0">
-          <div className="mb-3.5 flex shrink-0 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <SculptedCard className="flex flex-col @4xl:col-span-7 xl:col-span-8 xl:min-h-0">
+          <div className="mb-3.5 flex shrink-0 flex-col gap-2.5 @xl:flex-row @xl:items-center @xl:justify-between">
             <div className="min-w-0 max-w-full">
               <SegmentedTabs
                 items={filterTabs}
@@ -504,7 +504,7 @@ export function InvitesQrPanel({
             <Button
               variant="cmsPrimary"
               size="md"
-              className="w-full sm:w-auto"
+              className="w-full shrink-0 @xl:w-auto"
               onClick={() => setIsGenerateModalOpen(true)}
             >
               <Plus className="h-4 w-4 shrink-0" />
@@ -701,7 +701,7 @@ export function InvitesQrPanel({
         </SculptedCard>
 
         {/* RIGHT 4 COLS: Compact, Non-Scrollable Branded QR Invite Pass Dock */}
-        <aside className="xl:col-span-4 xl:min-h-0">
+        <aside className="@4xl:col-span-5 xl:col-span-4 xl:min-h-0">
           <SculptedCard
             variant="gold"
             padding="sm"

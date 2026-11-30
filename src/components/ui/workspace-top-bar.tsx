@@ -35,9 +35,14 @@ export function WorkspaceTopBar({
   onLockSession,
 }: WorkspaceTopBarProps) {
   const [clockText, setClockText] = useState("SUN, NOV 29 · 8:30:00 PM");
+  const [isCompactViewport, setIsCompactViewport] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    const syncCompact = () => setIsCompactViewport(window.innerWidth < 640);
+    syncCompact();
+    window.addEventListener("resize", syncCompact);
+
     const updateClock = () => {
       const now = new Date();
       const dayPart = now
@@ -70,6 +75,7 @@ export function WorkspaceTopBar({
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
+      window.removeEventListener("resize", syncCompact);
       window.clearInterval(timer);
       window.removeEventListener("keydown", handleKeyDown);
     };
@@ -112,15 +118,15 @@ export function WorkspaceTopBar({
   return (
     <header
       style={{ backgroundColor: "var(--cms-popover-bg)" }}
-      className="sticky top-0 z-30 flex h-16 w-full shrink-0 items-center justify-between gap-2.5 border-b border-white/15 px-3.5 sm:gap-3 sm:px-7"
+      className="sticky top-0 z-30 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b border-white/15 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-7"
     >
       {/* LEFT: prompt.md Galada Cursive Brand Logo + Frosted Glass Search Pill */}
-      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-4">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
         <div className="flex shrink-0 items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-[#fbcfe8]">
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </span>
-          <span className="font-heading-galada hidden pt-1 text-2xl tracking-normal text-white sm:inline-block">
+          <span className="font-heading-galada hidden pt-1 text-2xl tracking-normal text-white md:inline-block">
             {brandTitle}
           </span>
         </div>
@@ -133,9 +139,9 @@ export function WorkspaceTopBar({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder={searchPlaceholder}
+            placeholder={isCompactViewport ? "Search…" : searchPlaceholder}
             aria-label="Global workspace search"
-            className={`font-nav-manrope h-10 w-full rounded-full pr-4 pl-9 text-xs font-medium text-white placeholder:text-white/55 transition-colors focus:border-[#fbcfe8] focus:outline-none sm:pr-16 sm:pl-10 ${glassPillClass}`}
+            className={`font-nav-manrope h-9 w-full rounded-full pr-3 pl-9 text-xs font-medium text-white placeholder:text-white/55 transition-colors focus:border-[#fbcfe8] focus:outline-none sm:h-10 sm:pr-16 sm:pl-10 ${glassPillClass}`}
           />
           <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-white/75 sm:inline-block">
             CTRL K
@@ -150,7 +156,7 @@ export function WorkspaceTopBar({
           content="Real-time studio telemetry sync is active (live auto-updates every few seconds)"
         >
           <div
-            className={`hidden h-9 items-center gap-2.5 rounded-full px-3.5 lg:inline-flex ${glassPillClass}`}
+            className={`hidden h-9 items-center gap-2.5 rounded-full px-3.5 xl:inline-flex ${glassPillClass}`}
           >
             <span
               className="h-2 w-2 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"
@@ -199,7 +205,9 @@ export function WorkspaceTopBar({
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#fbcfe8] font-mono-tech text-[10px] font-extrabold text-[#011d17]">
                 LV
               </span>
-              <span className="hidden sm:inline">{organizerName}</span>
+              <span className="hidden max-w-[140px] truncate md:inline lg:max-w-[190px]">
+                {organizerName}
+              </span>
               <ChevronDown
                 className={`h-3.5 w-3.5 text-white/70 transition-transform duration-200 ${
                   isOpen ? "rotate-180 text-[#fbcfe8]" : ""

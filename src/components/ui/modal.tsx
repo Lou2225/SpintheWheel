@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { IconBadge, type IconBadgeProps } from "@/components/ui/icon-badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { type LucideIcon, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -67,7 +68,7 @@ export function Modal({
               onClose();
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-3 py-4 backdrop-blur-md sm:px-4"
         >
           <motion.dialog
             open
@@ -120,9 +121,9 @@ export function Modal({
             </div>
 
             {/* Modal Body */}
-            <div className="relative z-10 mt-4 min-h-0 flex-1 overflow-y-auto pr-0.5">
+            <ScrollArea maxHeightClass="max-h-none" className="relative z-10 mt-4 min-h-0 flex-1">
               {children}
-            </div>
+            </ScrollArea>
 
             {/* Optional Modal Footer */}
             {footer && (

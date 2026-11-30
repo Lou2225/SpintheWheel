@@ -53,9 +53,9 @@ export function EventsDirectoryPanel({
   });
 
   return (
-    <div className="flex flex-col gap-4 xl:min-h-0 xl:flex-1">
+    <div className="@container flex flex-col gap-4 xl:min-h-0 xl:flex-1">
       <SculptedCard className="flex flex-col xl:min-h-0 xl:flex-1">
-        <div className="mb-4 flex shrink-0 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="mb-4 flex shrink-0 flex-col gap-2.5 @xl:flex-row @xl:items-center @xl:justify-between">
           <div className="min-w-0 max-w-full">
             <SegmentedTabs
               items={filterTabs}
@@ -64,7 +64,12 @@ export function EventsDirectoryPanel({
               ariaLabel="Filter events by status"
             />
           </div>
-          <Button variant="cmsPrimary" size="md" className="w-full sm:w-auto" onClick={onCreateNew}>
+          <Button
+            variant="cmsPrimary"
+            size="md"
+            className="w-full shrink-0 @xl:w-auto"
+            onClick={onCreateNew}
+          >
             <Plus className="h-4 w-4 shrink-0" />
             <span>Create Event</span>
           </Button>
@@ -92,7 +97,7 @@ export function EventsDirectoryPanel({
           </div>
         ) : (
           <ScrollArea maxHeightClass="max-h-[560px] xl:max-h-none" className="min-h-0 flex-1 pr-1">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
               {filtered.map((ev) => {
                 const isSelected = ev.id === activeEventId;
                 const budgetPct =

@@ -695,6 +695,8 @@ export function AdminDashboard() {
   const budgetCap = snapshot?.analytics.budget.budgetCapPhp ?? 0;
   const budgetPct =
     budgetCap > 0 ? Math.min(100, Math.round((budgetAwarded / budgetCap) * 100)) : 0;
+  const isEventWorkspaceView =
+    activeTab === "events" && eventsViewMode === "workspace" && Boolean(snapshot?.event.id);
   const isViewportLockedCanvas =
     activeTab === "events" &&
     (eventsViewMode === "directory" || eventSubTab === "wheel" || eventSubTab === "invites");
@@ -761,15 +763,19 @@ export function AdminDashboard() {
           }
         />
 
-        {/* Full-Width Responsive Main Canvas using Reusable <ScrollArea /> */}
+        {/* Full-Width Responsive Main Canvas using Reusable <ScrollArea /> + @container */}
         <ScrollArea
           maxHeightClass="h-full max-h-full"
-          className={`min-h-0 min-w-0 flex-1 px-3.5 pt-4 pb-24 sm:px-7 lg:px-8 lg:pt-4 lg:pb-5 ${
+          className={`@container min-h-0 min-w-0 flex-1 px-3 pt-3 pb-24 sm:px-5 sm:pt-4 lg:px-6 lg:pb-5 xl:px-8 ${
             isViewportLockedCanvas ? "xl:flex xl:flex-col xl:overflow-y-hidden" : ""
           }`}
         >
-          {/* Module Header */}
-          <header className="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-3 sm:mb-3.5">
+          {/* Module Header (deduplicated on < md inside Event Workspace to keep mobile content above the fold) */}
+          <header
+            className={`mb-3 shrink-0 flex-wrap items-end justify-between gap-3 sm:mb-3.5 ${
+              isEventWorkspaceView ? "hidden md:flex" : "flex"
+            }`}
+          >
             <div>
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#fbcfe8]" aria-hidden="true" />

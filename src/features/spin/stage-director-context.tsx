@@ -261,7 +261,7 @@ interface StageDirectorContextValue {
   activePrizes: readonly PrizeTierItem[];
   eventConfig: DynamicEventConfig | null;
   setMode: (mode: StageMode) => void;
-  refreshPublicEventState: () => Promise<void>;
+  refreshPublicEventState: (eventId?: string) => Promise<void>;
   restoreLandedSpinTarget: (target: ActiveSpinTarget) => void;
   triggerRouletteEntryScene: (onArrived?: () => void) => void;
   triggerWheelSpin: (target: ActiveSpinTarget) => void;
@@ -289,8 +289,8 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
   const [activePrizes, setActivePrizes] = useState<readonly PrizeTierItem[]>(DEFAULT_EVENT_PRIZES);
   const [eventConfig, setEventConfig] = useState<DynamicEventConfig | null>(null);
 
-  const refreshPublicEventState = useCallback(async () => {
-    const res = await fetchPublicEventStateAction();
+  const refreshPublicEventState = useCallback(async (eventId?: string) => {
+    const res = await fetchPublicEventStateAction(eventId);
     if (res.ok) {
       if (res.data.prizes.length >= 2) {
         setActivePrizes(res.data.prizes);

@@ -169,7 +169,7 @@ function mapEventRow(row: EventRow): DynamicEventConfig {
       soundsEnabled: settings.soundsEnabled,
       showGuardianField: settings.showGuardianField,
     },
-    endsAtIso: row.ends_at ?? "2026-12-31T15:59:59.000Z",
+    endsAtIso: row.ends_at ?? "",
   };
 }
 
@@ -453,7 +453,7 @@ function mapSpinErrorMessage(rawMessage: string): string {
 // Public / Guest Operations
 // ============================================================================
 
-export async function repoGetPublicEventState(): Promise<{
+export async function repoGetPublicEventState(eventId?: string): Promise<{
   event: DynamicEventConfig;
   prizes: PrizeTierItem[];
 }> {
@@ -465,7 +465,7 @@ export async function repoGetPublicEventState(): Promise<{
     return getPublicEventState();
   }
 
-  const eventRow = await fetchActiveEventRow(service);
+  const eventRow = await fetchActiveEventRow(service, eventId);
   if (!eventRow) {
     return {
       event: createBlankSupabaseEventConfig(),
@@ -588,6 +588,7 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
 
       return {
         state: "already_used",
+        eventId: eventRow.id,
         codeDisplay: formattedCode,
         nicknameHint,
         recordedSpin: {
@@ -639,6 +640,7 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
 
   return {
     state: "active",
+    eventId: eventRow.id,
     codeDisplay: formattedCode,
     nicknameHint,
     isOpenPreview: false,
@@ -1180,7 +1182,8 @@ export async function repoUpdateAdminEventConfig(
       budget_cap_php: nextBudgetCap,
       content: nextContent,
       settings: nextSettings,
-      ends_at: payload.endsAtIso ?? eventRow.ends_at,
+      ends_at:
+        payload.endsAtIso !== undefined ? payload.endsAtIso.trim() || null : eventRow.ends_at,
       updated_at: new Date().toISOString(),
     })
     .eq("id", eventRow.id)
@@ -1651,14 +1654,14 @@ export async function repoUpdateAdminParticipantPayout(
     .from("spins")
     .update(patch)
     .eq("id", params.spinId)
-    .select("id")
+    .select("id, event_id")
     .maybeSingle();
 
   if (!updatedSpin) {
     return null;
   }
 
-  const snap = await repoGetAdminDashboardSnapshot();
+  const snap = await repoGetAdminDashboardSnapshot(updatedSpin.event_id);
   const matched = snap.participants.find((p) => p.spinId === params.spinId) ?? null;
 
   if (matched) {
@@ -1688,7 +1691,7 @@ export async function repoEditAdminParticipantDetails(
 
   const { data: spinRow } = await service
     .from("spins")
-    .select("participant_id")
+    .select("participant_id, event_id")
     .eq("id", params.spinId)
     .maybeSingle();
 
@@ -1719,6 +1722,6 @@ export async function repoEditAdminParticipantDetails(
     { participant_id: spinRow.participant_id, gcash_masked: masked },
   );
 
-  const snap = await repoGetAdminDashboardSnapshot();
+  const snap = await repoGetAdminDashboardSnapshot(spinRow.event_id);
   return snap.participants.find((p) => p.spinId === params.spinId) ?? null;
 }

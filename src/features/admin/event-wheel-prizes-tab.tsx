@@ -379,16 +379,21 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
   ];
 
   return (
-    <div className="flex flex-col gap-3.5 xl:min-h-0 xl:flex-1">
-      {/* TOP ODDS & BUDGET GUARDRAILS STRIP */}
+    <div className="@container flex flex-col gap-3 xl:min-h-0 xl:flex-1 xl:gap-3.5">
+      {/* TOP ODDS & BUDGET GUARDRAILS STRIP (Compact Mobile & Tablet Friendly) */}
       <SculptedCard padding="sm" className="shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge variant="gold" size="control" dot>
-              {activeDraftPrizes.length} Active Wedges
+        <div className="flex flex-col gap-2 @3xl:flex-row @3xl:items-center @3xl:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <StatusBadge variant="gold" size="sm" dot className="sm:h-8 sm:px-3 sm:text-[11px]">
+              {activeDraftPrizes.length} Active
             </StatusBadge>
-            <StatusBadge variant={isBalanced100 ? "success" : "warning"} size="control" dot>
-              {totalChanceDisplay}% Total Chance
+            <StatusBadge
+              variant={isBalanced100 ? "success" : "warning"}
+              size="sm"
+              dot
+              className="sm:h-8 sm:px-3 sm:text-[11px]"
+            >
+              {totalChanceDisplay}% Chance
             </StatusBadge>
             {!isBalanced100 && activeDraftPrizes.length > 0 && (
               <Tooltip
@@ -403,27 +408,29 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="text-white/65">EV / Spin:</span>
-              <strong className="font-mono-tech text-[#fbcfe8]">
+          <div className="grid grid-cols-2 gap-2 text-[11px] sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1 sm:text-xs">
+            <div className="flex min-w-0 items-center gap-1 rounded-xl border border-white/10 bg-black/25 px-2.5 py-1 sm:border-0 sm:bg-transparent sm:p-0">
+              <span className="truncate text-white/65">EV/Spin:</span>
+              <strong className="shrink-0 font-mono-tech text-[#fbcfe8]">
                 {formatPesos(expectedValuePhp)}
               </strong>
               <InfoTooltip content="Weighted average cash payout per spin across active cash wedges." />
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-white/65">Cash Stock:</span>
-              <strong className="font-mono-tech text-emerald-300">
+            <div className="flex min-w-0 items-center gap-1 rounded-xl border border-white/10 bg-black/25 px-2.5 py-1 sm:border-0 sm:bg-transparent sm:p-0">
+              <span className="truncate text-white/65">Stock:</span>
+              <strong className="shrink-0 font-mono-tech text-emerald-300">
                 {formatPesos(finiteLiabilityPhp)}
               </strong>
-              <span className="text-white/45">/ Cap {formatPesos(event.budgetCapPhp)}</span>
+              <span className="hidden text-white/45 sm:inline">
+                / Cap {formatPesos(event.budgetCapPhp)}
+              </span>
               <InfoTooltip content="Total peso liability of finite cash tiers vs. this event's Budget Cap." />
             </div>
           </div>
         </div>
 
-        <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-black/45 p-0.5">
+        <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-black/45 p-0.5 sm:mt-2.5 sm:h-2.5">
           {activeDraftPrizes.map((prize) => {
             const effPct = (prize.weight / totalWeight) * 100;
             return (
@@ -446,8 +453,8 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
         </div>
       </SculptedCard>
 
-      {/* Mobile View Switcher (< xl) */}
-      <div className="flex shrink-0 items-center justify-between xl:hidden">
+      {/* Mobile/Tablet Portrait View Switcher (< @4xl) */}
+      <div className="flex shrink-0 items-center justify-between @4xl:hidden">
         <SegmentedTabs
           items={mobileTabs}
           activeId={mobileView}
@@ -457,11 +464,11 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
       </div>
 
       {/* 12-COL SPLIT: 7-Col Prize Pool Editor + 5-Col Inline Live Preview Wheel */}
-      <div className="flex flex-col gap-4 xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-12 xl:grid-rows-[minmax(0,1fr)] xl:gap-5">
+      <div className="flex flex-col gap-4 @4xl:grid @4xl:grid-cols-12 @4xl:gap-4 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:gap-5">
         <div
           className={`${
             mobileView === "prizes" ? "flex flex-col" : "hidden"
-          } xl:col-span-7 xl:flex xl:min-h-0 xl:flex-col`}
+          } @4xl:col-span-7 @4xl:flex @4xl:min-h-0 @4xl:flex-col`}
         >
           <SculptedCard className="flex flex-col xl:h-full xl:min-h-0">
             <SculptedCardHeader
@@ -825,7 +832,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
         <aside
           className={`${
             mobileView === "preview" ? "flex flex-col" : "hidden"
-          } xl:col-span-5 xl:flex xl:min-h-0 xl:flex-col`}
+          } @4xl:col-span-5 @4xl:flex @4xl:min-h-0 @4xl:flex-col`}
         >
           <WheelLivePreviewCard
             eventTitle={event.content.title.en || "Untitled Event"}

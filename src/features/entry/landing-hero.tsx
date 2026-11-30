@@ -151,6 +151,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     activePrizes,
     eventConfig,
     setMode,
+    refreshPublicEventState,
     restoreLandedSpinTarget,
     triggerRouletteEntryScene,
     triggerWheelSpin,
@@ -431,6 +432,10 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       const access = res.data;
       setInviteAccess(access);
 
+      if ((access.state === "active" || access.state === "already_used") && access.eventId) {
+        void refreshPublicEventState(access.eventId);
+      }
+
       if (access.state === "already_used") {
         setDisplayName(access.recordedSpin.entry.displayName);
         setGcashInput(access.recordedSpin.entry.gcashMasked);
@@ -459,7 +464,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [inviteCode, initialStep, setMode, restoreLandedSpinTarget, toast]);
+  }, [inviteCode, initialStep, setMode, refreshPublicEventState, restoreLandedSpinTarget, toast]);
 
   // Continuously save offline draft to IndexedDB (24h TTL) while filling out the registration form
   useEffect(() => {

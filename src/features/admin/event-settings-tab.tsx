@@ -203,47 +203,17 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   }, [event, toast]);
 
   return (
-    <div className="w-full">
+    <div className="@container w-full">
       <SculptedCard>
         <SculptedCardHeader
           icon={Sliders}
           iconVariant="gold"
           title="Event Settings & Configuration"
           subtitle="Lifecycle status, budget cap, localized copy & public board privacy toggles"
-          action={
-            <div className="flex items-center gap-2">
-              {hasChanges && (
-                <Tooltip content="Discard unsaved settings">
-                  <Button
-                    variant="dangerPill"
-                    size="sm"
-                    disabled={isSaving}
-                    onClick={() => setConfirmAction("discard")}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Discard</span>
-                  </Button>
-                </Tooltip>
-              )}
-              <Button
-                variant="cmsPrimary"
-                size="sm"
-                disabled={isSaving}
-                onClick={() => {
-                  if (validateBeforeSave()) {
-                    setConfirmAction("save");
-                  }
-                }}
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{isSaving ? "Saving…" : "Save Settings"}</span>
-              </Button>
-            </div>
-          }
         />
 
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 @xl:grid-cols-2 @3xl:grid-cols-3">
             <FormField
               htmlFor="ev-set-status"
               label="Event Lifecycle"
@@ -288,7 +258,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
               label="Event End Date"
               error={fieldErrors.endsDate ?? null}
               errorId="ev-set-end-err"
-              className="sm:col-span-2 lg:col-span-1"
+              className="@xl:col-span-2 @3xl:col-span-1"
             >
               <DatePicker
                 value={endsDate}
@@ -300,7 +270,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
             </FormField>
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 @xl:grid-cols-2">
             <FormField
               htmlFor="ev-set-title-en"
               label="Headline (English)"
@@ -346,7 +316,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
             </FormField>
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 @xl:grid-cols-2">
             <FormField
               htmlFor="ev-set-wall"
               label="Winners Board Title"
@@ -392,7 +362,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
             </FormField>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 pt-1 @xl:grid-cols-2">
             <SwitchRow
               title="Show ₱ on Wall"
               description="Display cash prize amounts on the public board"
@@ -406,6 +376,38 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
               checked={showGuardianField}
               onChange={setShowGuardianField}
             />
+          </div>
+
+          {/* Bottom-Right Save Action Footer */}
+          <div className="mt-5 flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-end">
+            {hasChanges && (
+              <Tooltip content="Discard unsaved settings">
+                <Button
+                  variant="dangerPill"
+                  size="md"
+                  className="w-full sm:w-auto"
+                  disabled={isSaving}
+                  onClick={() => setConfirmAction("discard")}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Discard</span>
+                </Button>
+              </Tooltip>
+            )}
+            <Button
+              variant="cmsPrimary"
+              size="md"
+              className="w-full sm:w-auto"
+              disabled={isSaving}
+              onClick={() => {
+                if (validateBeforeSave()) {
+                  setConfirmAction("save");
+                }
+              }}
+            >
+              <Save className="h-4 w-4 shrink-0" />
+              <span>{isSaving ? "Saving…" : "Save Settings"}</span>
+            </Button>
           </div>
         </div>
       </SculptedCard>

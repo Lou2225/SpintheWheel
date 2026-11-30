@@ -299,21 +299,34 @@ export function ParticipantsPayoutPanel({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top Filter, Search & Sort Control Bar */}
+    <div className="@container space-y-4">
+      {/* Top Filter, Search & Sort Control Bar (Container-Query Grid: Balanced on Mobile, Tablet & Desktop) */}
       <SculptedCard padding="sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
-          <div className="min-w-0 max-w-full">
-            <SegmentedTabs
-              items={statusTabs}
-              activeId={statusFilter}
-              onChange={setStatusFilter}
-              ariaLabel="Filter participants by payout status"
-            />
+        <div className="flex flex-col gap-3 @5xl:flex-row @5xl:items-center @5xl:justify-between">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between @5xl:contents">
+            <div className="min-w-0 max-w-full">
+              <SegmentedTabs
+                items={statusTabs}
+                activeId={statusFilter}
+                onChange={setStatusFilter}
+                ariaLabel="Filter participants by payout status"
+              />
+            </div>
+
+            <Button
+              variant="cmsPill"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto @5xl:order-last"
+              disabled={filtered.length === 0}
+              onClick={handleExportCsv}
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-300" />
+              <span>Export CSV</span>
+            </Button>
           </div>
 
-          <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center lg:w-auto lg:justify-end">
-            <div className="min-w-0 flex-1 sm:min-w-[180px] sm:max-w-xs">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 @5xl:flex @5xl:flex-1 @5xl:items-center @5xl:justify-end">
+            <div className="min-w-0 sm:col-span-7 @5xl:w-64 @5xl:flex-initial">
               <Input
                 type="search"
                 shape="pill"
@@ -325,7 +338,7 @@ export function ParticipantsPayoutPanel({
               />
             </div>
 
-            <div className="w-full sm:w-56">
+            <div className="min-w-0 sm:col-span-5 @5xl:w-56 @5xl:flex-initial">
               <DropdownSelect
                 shape="pill"
                 value={sortBy}
@@ -335,22 +348,11 @@ export function ParticipantsPayoutPanel({
                 ariaLabel="Sort participants"
               />
             </div>
-
-            <Button
-              variant="cmsPill"
-              size="sm"
-              className="w-full sm:w-auto"
-              disabled={filtered.length === 0}
-              onClick={handleExportCsv}
-            >
-              <Download className="h-3.5 w-3.5 text-emerald-300" />
-              <span>Export CSV</span>
-            </Button>
           </div>
         </div>
       </SculptedCard>
 
-      {/* Responsive 1-col on mobile/laptop, 2-col on full-width ultrawide */}
+      {/* Responsive 1-col on mobile/tablet, 2-col on wide container */}
       {filtered.length === 0 ? (
         <SculptedCard padding="lg">
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/20 px-6 py-12 text-center">
@@ -368,7 +370,7 @@ export function ParticipantsPayoutPanel({
           </div>
         </SculptedCard>
       ) : (
-        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-2">
           {filtered.map((part) => {
             const rType = part.rewardType ?? "cash";
             const badgeVariant =

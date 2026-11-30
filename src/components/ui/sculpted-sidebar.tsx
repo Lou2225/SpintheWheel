@@ -37,11 +37,29 @@ export function SculptedSidebar<T extends string = string>({
   defaultCollapsed = false,
 }: SculptedSidebarProps<T>) {
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
+  const manualToggleRef = useRef(false);
   const railRef = useRef<HTMLDivElement | null>(null);
   const [dims, setDims] = useState<{ w: number; h: number }>({
     w: defaultCollapsed ? 78 : 220,
     h: 380,
   });
+
+  // Auto-collapse to the sleek 78px icon rail on tablet landscape (1024px–1279px)
+  // so main content gets +142px more room, while expanding automatically at xl (1280px+).
+  useEffect(() => {
+    const syncViewportCollapse = () => {
+      if (manualToggleRef.current) return;
+      const w = window.innerWidth;
+      if (w >= 1024 && w < 1280) {
+        setIsCollapsed(true);
+      } else if (w >= 1280) {
+        setIsCollapsed(defaultCollapsed);
+      }
+    };
+    syncViewportCollapse();
+    window.addEventListener("resize", syncViewportCollapse);
+    return () => window.removeEventListener("resize", syncViewportCollapse);
+  }, [defaultCollapsed]);
 
   useEffect(() => {
     const el = railRef.current;
@@ -224,6 +242,7 @@ export function SculptedSidebar<T extends string = string>({
               type="button"
               onClick={() => {
                 playUiTap();
+                manualToggleRef.current = true;
                 setIsCollapsed((prev) => !prev);
               }}
               aria-label={isCollapsed ? "Expand navigation rail" : "Collapse navigation rail"}

@@ -64,50 +64,52 @@ export function EventWorkspacePanel({
           : "info";
 
   return (
-    <div className="flex flex-col gap-3.5 xl:min-h-0 xl:flex-1">
-      {/* Persistent Event Breadcrumb, Switcher & Inner Module Tabs (Mobile-First) */}
-      <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-2.5 backdrop-blur-xl sm:px-3.5 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button variant="cmsPill" size="sm" onClick={onBackToDirectory} className="shrink-0">
-            <ArrowLeft className="h-3.5 w-3.5 text-[#fbcfe8]" />
-            <span>All Events</span>
-          </Button>
+    <div className="@container flex flex-col gap-3 xl:min-h-0 xl:flex-1 xl:gap-3.5">
+      {/* Persistent Event Breadcrumb, Switcher & Inner Module Tabs (Container-Query Responsive) */}
+      <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-white/15 bg-white/[0.06] px-2.5 py-2 backdrop-blur-xl sm:gap-2.5 sm:px-3.5 sm:py-2.5 @5xl:flex-row @5xl:items-center @5xl:justify-between">
+        <div className="flex min-w-0 items-center justify-between gap-2 @5xl:justify-start">
+          <div className="flex min-w-0 flex-1 items-center gap-2 @5xl:flex-initial">
+            <Button variant="cmsPill" size="sm" onClick={onBackToDirectory} className="shrink-0">
+              <ArrowLeft className="h-3.5 w-3.5 text-[#fbcfe8]" />
+              <span className="hidden xs:inline sm:inline">All Events</span>
+            </Button>
 
-          {events.length > 1 ? (
-            <div className="min-w-[160px] flex-1 sm:max-w-[230px] sm:flex-initial">
-              <DropdownSelect
-                size="sm"
-                icon={CalendarRange}
-                ariaLabel="Switch active event"
-                value={event.id}
-                onChange={onSwitchEvent}
-                options={events.map(
-                  (ev): DropdownOption<string> => ({
-                    value: ev.id,
-                    label: ev.titleEn || "Untitled Event",
-                    description: `${ev.status.toUpperCase()} · Cap ${formatPesos(ev.budgetCapPhp)}`,
-                    badgeColor:
-                      ev.status === "live"
-                        ? "#10B981"
-                        : ev.status === "ended"
-                          ? "#F43F5E"
-                          : ev.status === "paused"
-                            ? "#F59E0B"
-                            : "#38BDF8",
-                  }),
-                )}
-              />
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-2 px-1 sm:flex-initial">
-              <span className="truncate text-sm font-bold text-white">
-                {event.content.title.en || "Untitled Event"}
-              </span>
-              <StatusBadge variant={statusVariant} dot>
-                {event.status}
-              </StatusBadge>
-            </div>
-          )}
+            {events.length > 1 ? (
+              <div className="min-w-0 flex-1 sm:max-w-[240px]">
+                <DropdownSelect
+                  size="sm"
+                  icon={CalendarRange}
+                  ariaLabel="Switch active event"
+                  value={event.id}
+                  onChange={onSwitchEvent}
+                  options={events.map(
+                    (ev): DropdownOption<string> => ({
+                      value: ev.id,
+                      label: ev.titleEn || "Untitled Event",
+                      description: `${ev.status.toUpperCase()} · Cap ${formatPesos(ev.budgetCapPhp)}`,
+                      badgeColor:
+                        ev.status === "live"
+                          ? "#10B981"
+                          : ev.status === "ended"
+                            ? "#F43F5E"
+                            : ev.status === "paused"
+                              ? "#F59E0B"
+                              : "#38BDF8",
+                    }),
+                  )}
+                />
+              </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center gap-2 px-0.5 sm:px-1 @5xl:flex-initial">
+                <span className="truncate text-sm font-bold text-white">
+                  {event.content.title.en || "Untitled Event"}
+                </span>
+                <StatusBadge variant={statusVariant} dot className="shrink-0">
+                  {event.status}
+                </StatusBadge>
+              </div>
+            )}
+          </div>
 
           <Button
             variant="cmsPill"
@@ -126,7 +128,7 @@ export function EventWorkspacePanel({
           activeId={activeSubTab}
           onChange={onChangeSubTab}
           ariaLabel="Event workspace sections"
-          className="w-full xl:w-auto"
+          className="w-full @5xl:w-auto"
         />
       </div>
 

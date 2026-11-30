@@ -69,6 +69,7 @@ export interface InviteRecord {
 export type InviteAccessState =
   | {
       state: "active";
+      eventId?: string;
       codeDisplay: string;
       nicknameHint: string;
       isOpenPreview: boolean;
@@ -76,6 +77,7 @@ export type InviteAccessState =
     }
   | {
       state: "already_used";
+      eventId?: string;
       codeDisplay: string;
       nicknameHint: string;
       recordedSpin: {

@@ -104,14 +104,14 @@ export async function fetchPublicWallAction(): Promise<{
  * Server Action: fetches the active dynamic event configuration and active prize segments
  * so the 3D Roulette Wheel and Guest Flow reflect Admin changes immediately.
  */
-export async function fetchPublicEventStateAction(): Promise<{
+export async function fetchPublicEventStateAction(eventId?: string): Promise<{
   ok: true;
   data: {
     event: DynamicEventConfig;
     prizes: PrizeTierItem[];
   };
 }> {
-  const state = await repoGetPublicEventState();
+  const state = await repoGetPublicEventState(eventId);
   return {
     ok: true,
     data: state,

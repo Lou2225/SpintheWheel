@@ -170,16 +170,16 @@ export function AnalyticsPanel({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="@container space-y-5 sm:space-y-6">
       {/* =====================================================================
           TOP ROW: Left 7-Col Split Hero Bento Card + Right 5-Col Filters & Reports Card
          ===================================================================== */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-12 sm:gap-5">
         {/* LEFT 7 COLS: Unified Split Hero KPI Bento Card */}
-        <SculptedCard padding="none" className="overflow-hidden xl:col-span-7">
-          <div className="grid h-full grid-cols-1 divide-y divide-[var(--cms-border)] md:grid-cols-12 md:divide-x md:divide-y-0">
+        <SculptedCard padding="none" className="overflow-hidden @5xl:col-span-7">
+          <div className="grid h-full grid-cols-1 divide-y divide-[var(--cms-border)] @2xl:grid-cols-12 @2xl:divide-x @2xl:divide-y-0">
             {/* LEFT HALF OF BENTO CARD: Primary Hero Metric + Activity Curve */}
-            <div className="flex flex-col justify-between p-5 sm:p-6 md:col-span-6">
+            <div className="flex flex-col justify-between p-4 sm:p-6 @2xl:col-span-6">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5">
@@ -251,7 +251,7 @@ export function AnalyticsPanel({
             </div>
 
             {/* RIGHT HALF OF BENTO CARD: 3 Stacked Horizontal Telemetry Cells */}
-            <div className="flex flex-col divide-y divide-[var(--cms-border)] md:col-span-6">
+            <div className="flex flex-col divide-y divide-[var(--cms-border)] @2xl:col-span-6">
               {/* Stacked Cell 1: Budget Awarded */}
               <div className="flex flex-1 flex-col justify-between p-4 sm:px-5">
                 <div className="flex items-center justify-between">
@@ -391,10 +391,10 @@ export function AnalyticsPanel({
         </SculptedCard>
 
         {/* RIGHT 5 COLS: FILTERS & REPORTS BENTO CARD */}
-        <SculptedCard padding="md" className="flex flex-col justify-between xl:col-span-5">
+        <SculptedCard padding="md" className="flex flex-col justify-between @5xl:col-span-5">
           <div>
             {/* Card Header */}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <IconBadge icon={Database} variant="gold" size="md" />
                 <div>
