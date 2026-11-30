@@ -189,6 +189,66 @@ function mapPrizeRows(rows: PrizeRow[]): PrizeTierItem[] {
   });
 }
 
+function createBlankSupabaseEventConfig(): DynamicEventConfig {
+  return {
+    id: "",
+    slug: "my-event",
+    status: "draft",
+    budgetCapPhp: 0,
+    content: {
+      title: { en: "My Prize Wheel Event", fil: "My Prize Wheel Event" },
+      subtitle: {
+        en: "Enter your details below to spin the 3D prize wheel.",
+        fil: "Ilagay ang iyong detalye para paikutin ang 3D wheel.",
+      },
+      wallTitle: { en: "Winners Board", fil: "Winners Board" },
+      resultHeadline: { en: "Congratulations!", fil: "Binabati ka namin!" },
+    },
+    settings: {
+      showAmounts: true,
+      soundsEnabled: true,
+      showGuardianField: true,
+    },
+    endsAtIso: "2026-12-31T15:59:59.000Z",
+  };
+}
+
+function createEmptyAnalyticsSummary(): AnalyticsSummary {
+  return {
+    funnel: {
+      invitesCreated: 0,
+      invitesOpened: 0,
+      entriesSubmitted: 0,
+      spinsCompleted: 0,
+    },
+    budget: {
+      budgetCapPhp: 0,
+      totalAwardedPhp: 0,
+      totalSentPhp: 0,
+      totalPendingPhp: 0,
+      remainingStockFinite: 0,
+    },
+    prizeDistribution: [],
+    payoutCounts: { pending: 0, sent: 0, failed: 0, void: 0 },
+    deviceTierMetrics: [
+      { tier: "high", sessions: 0, avgLoadMs: 0 },
+      { tier: "medium", sessions: 0, avgLoadMs: 0 },
+      { tier: "low", sessions: 0, avgLoadMs: 0 },
+      { tier: "reduced", sessions: 0, avgLoadMs: 0 },
+    ],
+  };
+}
+
+function slugifyEventTitle(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 42);
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `${base || "event"}-${suffix}`;
+}
+
 async function fetchActiveEventRow(service: SupabaseClient): Promise<EventRow | null> {
   const { data: liveRow } = await service
     .from("events")
@@ -210,6 +270,64 @@ async function fetchActiveEventRow(service: SupabaseClient): Promise<EventRow | 
     .maybeSingle();
 
   return (latestRow as EventRow | null) ?? null;
+}
+
+async function ensureActiveEventRow(
+  service: SupabaseClient,
+  initial?: Partial<DynamicEventConfig>,
+): Promise<{ row: EventRow; created: boolean }> {
+  const existing = await fetchActiveEventRow(service);
+  if (existing) {
+    return { row: existing, created: false };
+  }
+
+  const blank = createBlankSupabaseEventConfig();
+  const titleEn = initial?.content?.title?.en?.trim() || blank.content.title.en;
+  const titleFil = initial?.content?.title?.fil?.trim() || titleEn;
+  const subtitleEn = initial?.content?.subtitle?.en?.trim() || blank.content.subtitle.en;
+  const subtitleFil = initial?.content?.subtitle?.fil?.trim() || subtitleEn;
+  const wallTitleEn = initial?.content?.wallTitle?.en?.trim() || blank.content.wallTitle.en;
+  const wallTitleFil = initial?.content?.wallTitle?.fil?.trim() || wallTitleEn;
+  const resultEn = initial?.content?.resultHeadline?.en?.trim() || blank.content.resultHeadline.en;
+  const resultFil = initial?.content?.resultHeadline?.fil?.trim() || resultEn;
+
+  const content = parseEventContent({
+    title: { en: titleEn, fil: titleFil },
+    greeting: { en: subtitleEn, fil: subtitleFil },
+    wallTitle: { en: wallTitleEn, fil: wallTitleFil },
+    resultHeadline: { en: resultEn, fil: resultFil },
+  });
+
+  const settings = parseEventSettings({
+    showAmounts: initial?.settings?.showAmounts ?? blank.settings.showAmounts,
+    soundsEnabled: initial?.settings?.soundsEnabled ?? blank.settings.soundsEnabled,
+    showGuardianField: initial?.settings?.showGuardianField ?? blank.settings.showGuardianField,
+  });
+
+  const slug = initial?.slug?.trim() || slugifyEventTitle(titleEn);
+  const status = initial?.status ?? "draft";
+  const budgetCapPhp = Math.max(0, Math.round(initial?.budgetCapPhp ?? 0));
+
+  const { data: inserted, error } = await service
+    .from("events")
+    .insert({
+      slug,
+      status,
+      theme_preset: "gabi-ng-parol",
+      content,
+      default_locale: "en",
+      settings,
+      budget_cap_php: budgetCapPhp,
+      ends_at: initial?.endsAtIso ?? blank.endsAtIso,
+    })
+    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .single();
+
+  if (error || !inserted) {
+    throw new Error(error?.message ?? "Failed to create event in Supabase.");
+  }
+
+  return { row: inserted as EventRow, created: true };
 }
 
 async function writeAuditLog(
@@ -276,7 +394,10 @@ export async function repoGetPublicEventState(): Promise<{
 
   const eventRow = await fetchActiveEventRow(service);
   if (!eventRow) {
-    return getPublicEventState();
+    return {
+      event: createBlankSupabaseEventConfig(),
+      prizes: [],
+    };
   }
 
   const { data: prizeRows } = await service
@@ -625,7 +746,29 @@ export async function repoGetAdminDashboardSnapshot(): Promise<{
 
   const eventRow = await fetchActiveEventRow(service);
   if (!eventRow) {
-    return getAdminDashboardSnapshot();
+    const { data: auditRows } = await service
+      .from("audit_log")
+      .select("id, action, payload, at")
+      .order("at", { ascending: false })
+      .limit(50);
+
+    const mappedAuditLogs: AuditLogEntry[] = (
+      (auditRows as { id: number; action: string; payload: unknown; at: string }[] | null) ?? []
+    ).map((row) => ({
+      id: String(row.id),
+      action: row.action,
+      summary: summarizeAuditPayload(row.action, row.payload),
+      atIso: row.at,
+    }));
+
+    return {
+      event: createBlankSupabaseEventConfig(),
+      prizes: [],
+      invites: [],
+      participants: [],
+      auditLogs: mappedAuditLogs,
+      analytics: createEmptyAnalyticsSummary(),
+    };
   }
 
   const [prizesRes, invitesRes, participantsRes, privateRes, spinsRes, auditRes, perfRes] =
@@ -848,9 +991,17 @@ export async function repoUpdateAdminEventConfig(
     return updateAdminEventConfig(payload);
   }
 
-  const eventRow = await fetchActiveEventRow(service);
-  if (!eventRow) {
-    return updateAdminEventConfig(payload);
+  const { row: eventRow, created } = await ensureActiveEventRow(service, payload);
+  if (created) {
+    const mapped = mapEventRow(eventRow);
+    await writeAuditLog(
+      service,
+      actorId,
+      "event_created",
+      `Created event '${mapped.content.title.en}' (Status: ${mapped.status.toUpperCase()}, Budget Cap: ${formatPesos(mapped.budgetCapPhp)})`,
+      { event_id: eventRow.id, status: mapped.status, budget_cap_php: mapped.budgetCapPhp },
+    );
+    return mapped;
   }
 
   const currentContent = parseEventContent(eventRow.content);
@@ -910,10 +1061,7 @@ export async function repoSaveAdminPrizePool(
     return saveAdminPrizePool(prizes);
   }
 
-  const eventRow = await fetchActiveEventRow(service);
-  if (!eventRow) {
-    return saveAdminPrizePool(prizes);
-  }
+  const { row: eventRow } = await ensureActiveEventRow(service);
 
   const { data: existingRows } = await service
     .from("prizes")
@@ -998,10 +1146,7 @@ export async function repoCreateAdminInvite(
     return createAdminInvite(params);
   }
 
-  const eventRow = await fetchActiveEventRow(service);
-  if (!eventRow) {
-    return createAdminInvite(params);
-  }
+  const { row: eventRow } = await ensureActiveEventRow(service);
 
   // Generate >= 40-bit high-entropy code; store ONLY SHA-256 hash + masked hint in Postgres (`GEMINI.md` §4 #7)
   const rawCode = params.customCode?.trim()

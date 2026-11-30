@@ -146,6 +146,7 @@ export function EventPrizesPanel({ event, prizes, onUpdated }: EventPrizesPanelP
   }));
 
   const hasConfigChanges =
+    event.id === "" ||
     status !== event.status ||
     Number(budgetCapPhp) !== event.budgetCapPhp ||
     titleEn !== event.content.title.en ||
