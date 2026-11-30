@@ -5,7 +5,7 @@ import { Slide3DPanel } from "@/components/motion/slide-3d-panel";
 import { BouncingDots } from "@/components/ui/bouncing-dots";
 import { Button } from "@/components/ui/button";
 import { FieldValidationMessage } from "@/components/ui/field-validation-message";
-import { GuestPreloader } from "@/components/ui/guest-preloader";
+import { GuestPreloader, hasPreloaderBeenDismissed } from "@/components/ui/guest-preloader";
 import { Modal } from "@/components/ui/modal";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -66,6 +66,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 type GuestFlowStep = "form" | "confirm" | "entering" | "stage" | "reveal" | "wall";
@@ -155,6 +156,7 @@ function fireCelebrationFireworks(): void {
  * - Desktop Split Layout: 3D Roulette on the left, Registration / Live Winners Board Card on the right
  */
 export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: LandingHeroProps) {
+  const router = useRouter();
   const { locale, messages } = useI18n();
   const { toast } = useToast();
   const reducedMotion = useReducedMotion();
@@ -202,8 +204,10 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   const [hasHydratedSession, setHasHydratedSession] = useState(false);
 
   // Preloader: shown on first load, dismissed by the user tapping "Tap to begin".
-  // Skip it if we're resuming a session (already_used state goes straight to result).
-  const [showPreloader, setShowPreloader] = useState(initialStep !== "wall");
+  // Skip it on /wall or if already dismissed earlier in this session.
+  const [showPreloader, setShowPreloader] = useState(
+    () => initialStep !== "wall" && !hasPreloaderBeenDismissed(),
+  );
 
   const [displayName, setDisplayName] = useState("");
   const [gcashInput, setGcashInput] = useState("");
@@ -603,6 +607,11 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   };
 
   const handleCloseWall = () => {
+    if (initialStep === "wall") {
+      playUiTap();
+      router.push("/");
+      return;
+    }
     navigateWith3DSlide(previousStepBeforeWall, -1);
   };
 
@@ -827,7 +836,11 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   const isInviteBlocked =
     inviteAccess?.state === "expired" ||
     inviteAccess?.state === "revoked" ||
-    inviteAccess?.state === "not_found";
+    // "not_found" only blocks when we are NOT on the form step.
+    // On the form step the user can still type a valid code — so don't
+    // show the blocked screen (this avoids the flash when returning from
+    // the Winners Board on the root landing page where no code is pre-filled).
+    (inviteAccess?.state === "not_found" && step !== "form");
   const eventHeadline = eventConfig?.content.title[locale] || messages.intro.greetingDefault;
   const eventSubtitle = eventConfig?.content.subtitle[locale] || messages.intro.subtitleDefault;
   const wallTitle = eventConfig?.content.wallTitle[locale] || messages.wall.title;
@@ -844,7 +857,14 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   return (
     <>
       {/* Scene 0: Parol Preloader — dismissed by user tap, also unlocks audio */}
-      {showPreloader && <GuestPreloader onBegin={() => setShowPreloader(false)} />}
+      {showPreloader && (
+        <GuestPreloader
+          onBegin={() => {
+            playUiTap();
+            setShowPreloader(false);
+          }}
+        />
+      )}
 
       <section
         style={{ perspective: "1400px" }}

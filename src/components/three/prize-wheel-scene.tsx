@@ -826,7 +826,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
                      * would read upside-down, so we add an extra π flip there.
                      */}
                     <mesh
-                      position={[0, 0.98, 0.065]}
+                      position={[0, 0.98, 0.088]}
                       rotation={[
                         0,
                         0,
@@ -834,7 +834,14 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
                       ]}
                     >
                       <planeGeometry args={[0.78, 0.39]} />
-                      <meshBasicMaterial map={labelTex} transparent />
+                      <meshBasicMaterial
+                        map={labelTex}
+                        transparent
+                        depthWrite={false}
+                        polygonOffset
+                        polygonOffsetFactor={-2}
+                        polygonOffsetUnits={-2}
+                      />
                     </mesh>
                   </group>
                 )}

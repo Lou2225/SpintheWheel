@@ -30,6 +30,18 @@ interface GuestPreloaderProps {
 // Number of capiz panels on the parol that light up as progress increases.
 const PANEL_COUNT = 10;
 
+// Module-level session flag: resets on hard refresh, persists across client-side
+// navigation between `/`, `/wall`, and `/s/[code]` so the guest isn't re-gated.
+let preloaderDismissedInSession = false;
+
+export function hasPreloaderBeenDismissed(): boolean {
+  return preloaderDismissedInSession;
+}
+
+export function markPreloaderDismissed(): void {
+  preloaderDismissedInSession = true;
+}
+
 export function GuestPreloader({ onBegin, progress: externalProgress }: GuestPreloaderProps) {
   const reducedMotion = useReducedMotion();
   const [internalProgress, setInternalProgress] = useState(reducedMotion ? 100 : 0);
@@ -70,6 +82,7 @@ export function GuestPreloader({ onBegin, progress: externalProgress }: GuestPre
   const handleBegin = useCallback(() => {
     if (!isComplete || hasTapped) return;
     setHasTapped(true);
+    markPreloaderDismissed();
     onBegin();
   }, [isComplete, hasTapped, onBegin]);
 
