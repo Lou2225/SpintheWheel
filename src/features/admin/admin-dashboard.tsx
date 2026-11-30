@@ -19,6 +19,7 @@ import {
   verifyAdminOtpAction,
   verifyAdminPasscodeAction,
 } from "@/features/admin/actions";
+import { AdminPreloader } from "@/features/admin/admin-preloader";
 import { AnalyticsPanel } from "@/features/admin/analytics-panel";
 import { EventPrizesPanel } from "@/features/admin/event-prizes-panel";
 import { InvitesQrPanel } from "@/features/admin/invites-qr-panel";
@@ -47,6 +48,29 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 type AdminTab = "analytics" | "event-prizes" | "invites" | "participants" | "settings";
 
 const CMS_THEME_STORAGE_KEY = "stw_cms_flavor_theme";
+const ADMIN_AUTH_CHANNEL = "stw-admin-auth";
+const ADMIN_AUTH_SYNC_KEY = "stw_admin_auth_sync";
+
+function broadcastAdminAuthEvent(eventType: "authenticated" | "signed-out"): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const payload = { type: eventType, at: Date.now() };
+  try {
+    if ("BroadcastChannel" in window) {
+      const channel = new BroadcastChannel(ADMIN_AUTH_CHANNEL);
+      channel.postMessage(payload);
+      channel.close();
+    }
+  } catch {
+    // Ignore unsupported BroadcastChannel contexts
+  }
+  try {
+    window.localStorage.setItem(ADMIN_AUTH_SYNC_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
 
 /**
  * Full-Width Real-Time Admin Studio (`/admin`):
@@ -65,7 +89,7 @@ export function AdminDashboard() {
   const [otpEmail, setOtpEmail] = useState("");
   const [otpToken, setOtpToken] = useState("");
   const [otpSent, setOtpSent] = useState(false);
-  const [showOtpInput, setShowOtpInput] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -120,12 +144,88 @@ export function AdminDashboard() {
         setAdminEmailDisplay(res.data.email);
         if (res.data.authenticated) {
           setIsUnlocked(true);
+          broadcastAdminAuthEvent("authenticated");
           void loadSnapshot();
         }
       }
       setIsCheckingAuth(false);
     });
   }, [loadSnapshot]);
+
+  // Cross-tab auth synchronization: if you click a Magic Link in Gmail (which opens a new tab),
+  // this original `/admin` tab automatically detects the new session and unlocks into the Studio.
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    const syncSessionFromServer = () => {
+      void getAdminAuthStatusAction().then((res) => {
+        if (!res.ok) {
+          return;
+        }
+        setAuthMode(res.data.mode);
+        setAdminEmailDisplay(res.data.email);
+        if (res.data.authenticated && !isUnlocked) {
+          setOtpSent(false);
+          setOtpToken("");
+          setAuthError(null);
+          setIsUnlocked(true);
+          void loadSnapshot();
+        } else if (!res.data.authenticated && isUnlocked) {
+          lastSnapshotJsonRef.current = "";
+          setIsUnlocked(false);
+          setSnapshot(null);
+        }
+      });
+    };
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if ("BroadcastChannel" in window) {
+        channel = new BroadcastChannel(ADMIN_AUTH_CHANNEL);
+        channel.onmessage = () => {
+          syncSessionFromServer();
+        };
+      }
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === ADMIN_AUTH_SYNC_KEY) {
+        syncSessionFromServer();
+      }
+    };
+    const handleVisibilityOrFocus = () => {
+      if (!isUnlocked && document.visibilityState === "visible") {
+        syncSessionFromServer();
+      }
+    };
+
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    const pollInterval =
+      !isUnlocked && otpSent
+        ? window.setInterval(() => {
+            if (document.visibilityState === "visible") {
+              syncSessionFromServer();
+            }
+          }, 2500)
+        : null;
+
+    return () => {
+      channel?.close();
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      if (pollInterval !== null) {
+        window.clearInterval(pollInterval);
+      }
+    };
+  }, [isUnlocked, otpSent, loadSnapshot]);
 
   // Real-time push updates when Supabase Realtime is active
   useRealtimeWall(() => {
@@ -174,7 +274,7 @@ export function AdminDashboard() {
     setAuthError(null);
 
     if (authMode === "supabase") {
-      if (!otpSent || !showOtpInput) {
+      if (!otpSent) {
         if (!otpEmail.trim()) {
           setAuthError("Please enter your allowlisted admin email address.");
           return;
@@ -187,12 +287,12 @@ export function AdminDashboard() {
           return;
         }
         setOtpSent(true);
-        toast("Sign-in link sent! Check your inbox and click Sign in.");
+        toast("Sign-in code & magic link sent! Check your inbox.");
         return;
       }
 
       if (!otpToken.trim()) {
-        setAuthError("Please enter the 6-digit code sent to your email.");
+        setAuthError("Please enter the verification code from your email.");
         return;
       }
       setIsVerifying(true);
@@ -205,8 +305,8 @@ export function AdminDashboard() {
       setAdminEmailDisplay(otpEmail.trim());
       setOtpToken("");
       setOtpSent(false);
-      setShowOtpInput(false);
       setIsUnlocked(true);
+      broadcastAdminAuthEvent("authenticated");
       void loadSnapshot();
       return;
     }
@@ -230,10 +330,27 @@ export function AdminDashboard() {
     void loadSnapshot();
   };
 
+  const handleResendOtp = async () => {
+    if (!otpEmail.trim() || isResending) {
+      return;
+    }
+    playUiTap();
+    setAuthError(null);
+    setIsResending(true);
+    const res = await sendAdminOtpAction(otpEmail);
+    setIsResending(false);
+    if (!res.ok) {
+      setAuthError(res.error);
+      return;
+    }
+    toast("Fresh sign-in code & link sent to your inbox.");
+  };
+
   const handleLockSession = async () => {
     playUiTap();
     setIsLockConfirmOpen(false);
     await signOutAdminAction();
+    broadcastAdminAuthEvent("signed-out");
     lastSnapshotJsonRef.current = "";
     setIsUnlocked(false);
     setSnapshot(null);
@@ -244,14 +361,12 @@ export function AdminDashboard() {
 
   if (isCheckingAuth) {
     return (
-      <section
-        data-cms-theme={isBlueTheme ? "blue" : "classic"}
-        className="prompt-radial-bg relative flex h-dvh w-full flex-col items-center justify-center overflow-hidden px-4 text-white"
-      >
-        <div className="rounded-[24px] border border-white/15 bg-white/[0.06] px-6 py-4 font-mono-tech text-xs text-white/80 backdrop-blur-xl">
-          Verifying Admin Session…
-        </div>
-      </section>
+      <AdminPreloader
+        variant="fullscreen"
+        isBlueTheme={isBlueTheme}
+        label="Verifying Admin Session…"
+        sublabel="Checking secure organizer credentials"
+      />
     );
   }
 
@@ -288,7 +403,7 @@ export function AdminDashboard() {
                 <FormField
                   htmlFor="admin-route-email"
                   label="Admin Email"
-                  error={!showOtpInput ? authError : null}
+                  error={!otpSent ? authError : null}
                   errorId="admin-route-email-err"
                 >
                   <Input
@@ -298,7 +413,7 @@ export function AdminDashboard() {
                     icon={Mail}
                     value={otpEmail}
                     disabled={otpSent}
-                    hasError={!showOtpInput && Boolean(authError)}
+                    hasError={!otpSent && Boolean(authError)}
                     onChange={(e) => {
                       setOtpEmail(e.target.value);
                       if (authError) setAuthError(null);
@@ -308,41 +423,40 @@ export function AdminDashboard() {
                 </FormField>
 
                 {otpSent && (
-                  <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3.5 text-xs leading-relaxed text-emerald-100">
-                    <p className="font-semibold text-white">Check your inbox</p>
-                    <p className="mt-1 text-emerald-100/85">
-                      Open the email titled{" "}
-                      <strong className="text-white">Your sign-in link</strong> and click{" "}
-                      <strong className="text-white">Sign in</strong> — you&apos;ll land straight in
-                      the Admin Studio.
-                    </p>
-                  </div>
-                )}
+                  <>
+                    <div className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3.5 text-xs leading-relaxed text-emerald-100">
+                      <p className="font-semibold text-white">Check your inbox</p>
+                      <p className="mt-1 text-emerald-100/85">
+                        Enter the <strong className="text-white">6-digit code</strong> below, or
+                        click the <strong className="text-white">Sign in</strong> link in your email
+                        — this tab will unlock automatically.
+                      </p>
+                    </div>
 
-                {otpSent && showOtpInput && (
-                  <FormField
-                    htmlFor="admin-route-otp"
-                    label="6-Digit Verification Code (Custom SMTP)"
-                    error={authError}
-                    errorId="admin-route-otp-err"
-                  >
-                    <Input
-                      id="admin-route-otp"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      shape="pill"
-                      icon={KeyRound}
-                      value={otpToken}
-                      hasError={Boolean(authError)}
-                      onChange={(e) => {
-                        setOtpToken(e.target.value.replace(/\D/g, "").slice(0, 6));
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder="123456"
-                      className="font-mono-tech tracking-widest"
-                    />
-                  </FormField>
+                    <FormField
+                      htmlFor="admin-route-otp"
+                      label="Verification Code"
+                      error={authError}
+                      errorId="admin-route-otp-err"
+                    >
+                      <Input
+                        id="admin-route-otp"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={8}
+                        shape="pill"
+                        icon={KeyRound}
+                        value={otpToken}
+                        hasError={Boolean(authError)}
+                        onChange={(e) => {
+                          setOtpToken(e.target.value.replace(/\D/g, "").slice(0, 8));
+                          if (authError) setAuthError(null);
+                        }}
+                        placeholder="123456"
+                        className="font-mono-tech tracking-widest"
+                      />
+                    </FormField>
+                  </>
                 )}
 
                 <div className="flex flex-col gap-2">
@@ -356,14 +470,12 @@ export function AdminDashboard() {
                     <ShieldCheck className="h-4 w-4 shrink-0" />
                     <span>
                       {isVerifying
-                        ? showOtpInput
-                          ? "Verifying…"
-                          : "Sending Link…"
-                        : !otpSent
-                          ? "Send Sign-In Link"
-                          : showOtpInput
-                            ? "Verify Code & Enter Studio"
-                            : "Resend Sign-In Link"}
+                        ? otpSent
+                          ? "Verifying Code…"
+                          : "Sending Email…"
+                        : otpSent
+                          ? "Verify Code & Enter Studio"
+                          : "Send Sign-In Code"}
                     </span>
                   </Button>
 
@@ -374,12 +486,10 @@ export function AdminDashboard() {
                         variant="cmsPill"
                         size="sm"
                         fullWidth
-                        onClick={() => {
-                          setShowOtpInput((prev) => !prev);
-                          setAuthError(null);
-                        }}
+                        disabled={isResending}
+                        onClick={handleResendOtp}
                       >
-                        {showOtpInput ? "Use Magic Link" : "Have a 6-digit code?"}
+                        {isResending ? "Resending…" : "Resend Email"}
                       </Button>
                       <Button
                         type="button"
@@ -388,7 +498,6 @@ export function AdminDashboard() {
                         fullWidth
                         onClick={() => {
                           setOtpSent(false);
-                          setShowOtpInput(false);
                           setOtpToken("");
                           setAuthError(null);
                         }}
@@ -599,9 +708,12 @@ export function AdminDashboard() {
           </header>
 
           {!snapshot ? (
-            <div className="flex h-64 items-center justify-center rounded-[24px] border border-white/15 bg-white/[0.06] font-mono-tech text-xs text-white/70 backdrop-blur-md">
-              Syncing Real-Time Studio Telemetry…
-            </div>
+            <AdminPreloader
+              variant="panel"
+              isBlueTheme={isBlueTheme}
+              label="Syncing Live Workspace…"
+              sublabel="Loading events, prizes, invites & telemetry"
+            />
           ) : (
             <div
               className={`w-full ${

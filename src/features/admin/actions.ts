@@ -47,7 +47,7 @@ const adminEmailSchema = z.string().trim().email("Please enter a valid admin ema
 const adminOtpSchema = z
   .string()
   .trim()
-  .regex(/^\d{6}$/, "Please enter the 6-digit verification code.");
+  .regex(/^\d{6,8}$/, "Please enter the 6-digit verification code from your email.");
 
 /**
  * Returns the current server-verified Admin auth mode & session status.
