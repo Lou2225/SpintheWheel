@@ -1738,7 +1738,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
           }
         >
           {spinResult && (
-            <div className="-mt-3 flex flex-col items-center text-center" aria-live="assertive">
+            <div className="flex flex-col items-center pt-2 text-center" aria-live="assertive">
               {spinOutcomeType === "try_again" ? (
                 <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-sky-400/70 bg-sky-500/20 text-sky-300 shadow-[0_0_30px_rgba(56,189,248,0.3)]">
                   <RotateCcw className="h-7 w-7" aria-hidden="true" />

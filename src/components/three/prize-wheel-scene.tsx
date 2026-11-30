@@ -349,7 +349,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       });
 
       const currentRad = wheelRotorRef.current?.rotation.z ?? 0;
-      const currentDeg = ((currentRad * 180) / Math.PI) % 360;
+      const currentDeg = ((-currentRad * 180) / Math.PI) % 360;
 
       if (animate) {
         playSpinWindup();
@@ -380,7 +380,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         fullTurns: 4,
       });
       if (wheelRotorRef.current) {
-        wheelRotorRef.current.rotation.z = landing.finalRotationRad;
+        wheelRotorRef.current.rotation.z = -landing.finalRotationRad;
       }
       spinStateRef.current.winningSegmentIndex = targetVisualIndex;
       spinStateRef.current.shockwaveProgress = 1;
@@ -618,7 +618,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         currentDeg = fromDeg + (spin.targetRotationDeg - fromDeg) * easeOutQuint;
       }
 
-      wheelRotorRef.current.rotation.z = (currentDeg * Math.PI) / 180;
+      wheelRotorRef.current.rotation.z = -(currentDeg * Math.PI) / 180;
 
       const currentSegment = resolveSegmentFromRotationDeg(
         ((currentDeg % 360) + 360) % 360,
@@ -632,7 +632,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
 
       spin.flapperKick *= Math.max(0, 1 - delta * 18);
       if (pointerFlapperRef.current) {
-        pointerFlapperRef.current.rotation.z = -spin.flapperKick;
+        pointerFlapperRef.current.rotation.z = spin.flapperKick;
       }
 
       if (t >= 1) {
@@ -656,7 +656,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       if (burst.active) {
         wheelRotorRef.current.rotation.z = arrivalSpinRad;
       } else if (mode === "backdrop" || mode === "confirm" || mode === "wall") {
-        wheelRotorRef.current.rotation.z += delta * 0.22;
+        wheelRotorRef.current.rotation.z -= delta * 0.22;
       }
     }
   });
