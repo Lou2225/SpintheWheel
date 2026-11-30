@@ -14,12 +14,10 @@ import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   createAdminInviteAction,
-  createAdminInvitesBulkAction,
   deleteAdminInviteAction,
   regenerateAdminInviteAction,
   updateAdminInviteStatusAction,
 } from "@/features/admin/actions";
-import { InviteBatchModal } from "@/features/admin/invite-batch-modal";
 import {
   buildShareableInviteMessage,
   createBrandedQrPassPng,
@@ -42,7 +40,6 @@ import {
   RotateCcw,
   ShieldBan,
   Trash2,
-  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -57,7 +54,6 @@ interface InvitesQrPanelProps {
 }
 
 type InviteFilterTab = "all" | "unused" | "used" | "inactive";
-type CreateMode = "single" | "bulk";
 
 interface QrPreviewState {
   inviteId: string;
@@ -133,9 +129,7 @@ export function InvitesQrPanel({
   const { toast } = useToast();
   const todayIso = useMemo(() => getTodayIsoDate(), []);
 
-  const [createMode, setCreateMode] = useState<CreateMode>("single");
   const [nicknameHint, setNicknameHint] = useState("");
-  const [bulkRecipientsText, setBulkRecipientsText] = useState("");
   const [expiresDate, setExpiresDate] = useState<string>(() => getDefaultExpiryDate());
   const [filterTab, setFilterTab] = useState<InviteFilterTab>("all");
 
@@ -144,9 +138,6 @@ export function InvitesQrPanel({
   const [qrPreview, setQrPreview] = useState<QrPreviewState | null>(null);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isDownloadingPass, setIsDownloadingPass] = useState(false);
-
-  const [batchModalInvites, setBatchModalInvites] = useState<InviteRecord[]>([]);
-  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
 
   const [isCreating, setIsCreating] = useState(false);
   const [confirmInviteAction, setConfirmInviteAction] = useState<{
@@ -195,20 +186,6 @@ export function InvitesQrPanel({
 
   const isInviteExpired = (inv: InviteRecord) =>
     inv.expiresAtIso !== null && new Date(inv.expiresAtIso).getTime() < Date.now();
-
-  const parsedBulkNames = useMemo(
-    () =>
-      bulkRecipientsText
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean),
-    [bulkRecipientsText],
-  );
-
-  const createModeTabs: readonly SegmentedTabItem<CreateMode>[] = [
-    { id: "single", label: "Single" },
-    { id: "bulk", label: "Bulk List", count: parsedBulkNames.length || undefined },
-  ];
 
   const filterTabs: readonly SegmentedTabItem<InviteFilterTab>[] = [
     { id: "all", label: "All", count: invites.length },
@@ -276,7 +253,7 @@ export function InvitesQrPanel({
     [getInviteUrl, toast],
   );
 
-  const handleCreateSingle = async (e: FormEvent) => {
+  const handleCreateInvite = async (e: FormEvent) => {
     e.preventDefault();
     setIsCreating(true);
     const expiresAtIso = expiresDate
@@ -295,44 +272,6 @@ export function InvitesQrPanel({
       await onUpdated();
       await handleShowQr(res.data, res.data.codeDisplay, false);
       toast(`Invite ${res.data.codeDisplay} generated and QR pass ready.`);
-    } else {
-      toast({ message: res.error, variant: "error" });
-    }
-  };
-
-  const handleCreateBulk = async (e: FormEvent) => {
-    e.preventDefault();
-    if (parsedBulkNames.length === 0) {
-      toast({ message: "Enter at least one recipient name (one per line).", variant: "warning" });
-      return;
-    }
-    if (parsedBulkNames.length > 50) {
-      toast({ message: "Maximum 50 invite links per batch.", variant: "warning" });
-      return;
-    }
-
-    setIsCreating(true);
-    const expiresAtIso = expiresDate
-      ? new Date(`${expiresDate}T23:59:59+08:00`).toISOString()
-      : null;
-
-    const res = await createAdminInvitesBulkAction({
-      recipients: parsedBulkNames,
-      expiresAtIso,
-    });
-    setIsCreating(false);
-
-    if (res.ok) {
-      rememberPlaintextCodes(res.data);
-      setBulkRecipientsText("");
-      await onUpdated();
-      setBatchModalInvites(res.data);
-      setIsBatchModalOpen(true);
-      const first = res.data[0];
-      if (first) {
-        await handleShowQr(first, first.codeDisplay, false);
-      }
-      toast(`Generated ${res.data.length} unique invite passes.`);
     } else {
       toast({ message: res.error, variant: "error" });
     }
@@ -442,107 +381,49 @@ export function InvitesQrPanel({
         <div className="flex flex-col gap-4 xl:col-span-8 xl:min-h-0">
           <SculptedCard className="shrink-0">
             <SculptedCardHeader
-              icon={createMode === "single" ? KeyRound : Users}
+              icon={KeyRound}
               iconVariant="gold"
-              title="Generate One-Time Invite Links & QR Passes"
-              subtitle="Creates 50-bit high-entropy SHA-256 hashed codes with custom expiration"
+              title="Generate One-Time Invite Link & QR Pass"
+              subtitle="Creates a 50-bit high-entropy SHA-256 hashed code with optional expiration"
               tooltip="Plaintext invite links are held only in your active browser session — Postgres stores only the SHA-256 hash."
-              action={
-                <SegmentedTabs
-                  items={createModeTabs}
-                  activeId={createMode}
-                  onChange={setCreateMode}
-                  ariaLabel="Invite creation mode"
-                />
-              }
             />
 
-            {createMode === "single" ? (
-              <form
-                onSubmit={handleCreateSingle}
-                className="grid grid-cols-1 items-center gap-3 sm:grid-cols-12"
-              >
-                <div className="sm:col-span-5">
-                  <Input
-                    type="text"
-                    value={nicknameHint}
-                    onChange={(e) => setNicknameHint(e.target.value)}
-                    placeholder="Recipient / Nickname (e.g. Pia Santos)"
-                    aria-label="Recipient nickname hint"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <DatePicker
-                    value={expiresDate}
-                    onChange={setExpiresDate}
-                    minDate={todayIso}
-                    placeholder="No expiry"
-                    ariaLabel="Invite expiration date"
-                    presets={EXPIRY_PRESETS}
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <Button
-                    type="submit"
-                    variant="cmsPrimary"
-                    size="md"
-                    fullWidth
-                    disabled={isCreating}
-                  >
-                    <Plus className="h-4 w-4 shrink-0" />
-                    <span>{isCreating ? "Creating…" : "Generate"}</span>
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handleCreateBulk} className="space-y-3">
-                <textarea
-                  rows={3}
-                  value={bulkRecipientsText}
-                  onChange={(e) => setBulkRecipientsText(e.target.value)}
-                  placeholder={
-                    "Paste one recipient name per line (up to 50), e.g.\nAte Mia\nKuya Josh\nBaby Liam"
-                  }
-                  aria-label="Bulk recipient names"
-                  className="w-full resize-none rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-xs text-white placeholder:text-white/40 focus:border-[#fbcfe8]/70 focus:outline-none focus:ring-2 focus:ring-[#fbcfe8]/20"
+            <form
+              onSubmit={handleCreateInvite}
+              className="grid grid-cols-1 items-center gap-3 sm:grid-cols-12"
+            >
+              <div className="sm:col-span-5">
+                <Input
+                  type="text"
+                  value={nicknameHint}
+                  onChange={(e) => setNicknameHint(e.target.value)}
+                  placeholder="Recipient / Nickname (optional)"
+                  aria-label="Recipient nickname hint"
                 />
-                <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-12">
-                  <div className="sm:col-span-5">
-                    <DatePicker
-                      value={expiresDate}
-                      onChange={setExpiresDate}
-                      minDate={todayIso}
-                      placeholder="No expiry"
-                      ariaLabel="Batch expiration date"
-                      presets={EXPIRY_PRESETS}
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <p className="font-mono-tech text-[11px] text-white/65">
-                      {parsedBulkNames.length === 0
-                        ? "Enter names above (max 50)"
-                        : `${parsedBulkNames.length} ${parsedBulkNames.length === 1 ? "invite" : "invites"} ready`}
-                    </p>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <Button
-                      type="submit"
-                      variant="cmsPrimary"
-                      size="md"
-                      fullWidth
-                      disabled={isCreating || parsedBulkNames.length === 0}
-                    >
-                      <Plus className="h-4 w-4 shrink-0" />
-                      <span>
-                        {isCreating
-                          ? "Creating…"
-                          : `Generate${parsedBulkNames.length > 0 ? ` (${parsedBulkNames.length})` : ""}`}
-                      </span>
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            )}
+              </div>
+              <div className="sm:col-span-4">
+                <DatePicker
+                  value={expiresDate}
+                  onChange={setExpiresDate}
+                  minDate={todayIso}
+                  placeholder="No expiry"
+                  ariaLabel="Invite expiration date"
+                  presets={EXPIRY_PRESETS}
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <Button
+                  type="submit"
+                  variant="cmsPrimary"
+                  size="md"
+                  fullWidth
+                  disabled={isCreating}
+                >
+                  <Plus className="h-4 w-4 shrink-0" />
+                  <span>{isCreating ? "Creating…" : "Generate"}</span>
+                </Button>
+              </div>
+            </form>
           </SculptedCard>
 
           <SculptedCard className="flex flex-col xl:min-h-0 xl:flex-1">
@@ -570,7 +451,7 @@ export function InvitesQrPanel({
                 </p>
                 <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/60">
                   {invites.length === 0
-                    ? "Create a single invite or paste a list of names above to generate one-time links and printable QR passes."
+                    ? "Click Generate above to create a one-time invite link and printable QR pass."
                     : "Try switching filter tabs or clearing your search query."}
                 </p>
               </div>
@@ -987,15 +868,6 @@ export function InvitesQrPanel({
           </div>
         )}
       </Modal>
-
-      {/* Bulk Generation Results Modal */}
-      <InviteBatchModal
-        open={isBatchModalOpen}
-        onClose={() => setIsBatchModalOpen(false)}
-        invites={batchModalInvites}
-        eventTitle={eventTitle}
-        getInviteUrl={getInviteUrl}
-      />
 
       {/* Invite Lifecycle Action Confirmation Modal */}
       <ConfirmModal
