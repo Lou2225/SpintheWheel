@@ -13,6 +13,7 @@ export interface AdminAuthStatus {
   authenticated: boolean;
   email: string | null;
   actorId: string | null;
+  lastSignInAt: string | null;
 }
 
 export type RequireAdminResult =
@@ -122,12 +123,24 @@ export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
     const supabase = await createSupabaseServerClient();
     const service = createSupabaseServiceClient();
     if (!supabase || !service) {
-      return { mode: "supabase", authenticated: false, email: null, actorId: null };
+      return {
+        mode: "supabase",
+        authenticated: false,
+        email: null,
+        actorId: null,
+        lastSignInAt: null,
+      };
     }
 
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
-      return { mode: "supabase", authenticated: false, email: null, actorId: null };
+      return {
+        mode: "supabase",
+        authenticated: false,
+        email: null,
+        actorId: null,
+        lastSignInAt: null,
+      };
     }
 
     const { data: adminRow, error: adminErr } = await service
@@ -142,6 +155,7 @@ export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
         authenticated: false,
         email: userData.user.email ?? null,
         actorId: null,
+        lastSignInAt: null,
       };
     }
 
@@ -150,6 +164,7 @@ export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
       authenticated: true,
       email: userData.user.email ?? null,
       actorId: userData.user.id,
+      lastSignInAt: userData.user.last_sign_in_at ?? null,
     };
   }
 
@@ -162,6 +177,7 @@ export async function getAdminAuthStatus(): Promise<AdminAuthStatus> {
     authenticated: isValid,
     email: isValid ? "Local Organizer" : null,
     actorId: null,
+    lastSignInAt: null,
   };
 }
 

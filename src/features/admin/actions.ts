@@ -212,13 +212,16 @@ export async function verifyAdminOtpAction(payload: {
 }
 
 /**
- * Signs out of Supabase Auth (if configured) and clears any local admin session cookie.
+ * Signs out of Supabase Auth (current device or all devices via `scope: "global"`)
+ * and clears any local admin session cookie.
  */
-export async function signOutAdminAction(): Promise<{ ok: true }> {
+export async function signOutAdminAction(
+  scope: "local" | "global" = "local",
+): Promise<{ ok: true }> {
   if (isSupabaseConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope });
     }
   }
   await clearLocalAdminSessionCookie();

@@ -9,7 +9,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { type NavigationItem, SculptedSidebar } from "@/components/ui/sculpted-sidebar";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import { WorkspaceTopBar } from "@/components/ui/workspace-top-bar";
+import {
+  type WorkspaceNotificationItem,
+  type WorkspaceSearchSuggestion,
+  WorkspaceTopBar,
+} from "@/components/ui/workspace-top-bar";
 import {
   type AdminDashboardSnapshot,
   fetchAdminDashboardAction,
@@ -40,15 +44,22 @@ import type { AdminAuthMode } from "@/lib/security/admin-session";
 import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
 import {
   ArrowLeft,
-  ArrowRight,
   BarChart3,
   CalendarRange,
+  Database,
+  Disc,
   KeyRound,
   Lock,
   Mail,
+  Palette,
   Plus,
+  QrCode,
+  Send,
   Settings,
   ShieldCheck,
+  Sliders,
+  Sparkles,
+  UserCheck,
   Wallet,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -96,6 +107,7 @@ export function AdminDashboard() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [adminEmailDisplay, setAdminEmailDisplay] = useState<string | null>(null);
+  const [adminLastSignInAt, setAdminLastSignInAt] = useState<string | null>(null);
 
   const [passcode, setPasscode] = useState("");
   const [otpEmail, setOtpEmail] = useState("");
@@ -111,7 +123,7 @@ export function AdminDashboard() {
   const [settingsSubPage, setSettingsSubPage] = useState<SettingsSubPage | null>(null);
   const [globalSearch, setGlobalSearch] = useState("");
   const [isBlueTheme, setIsBlueTheme] = useState(false);
-  const [isLockConfirmOpen, setIsLockConfirmOpen] = useState(false);
+  const [lockConfirmScope, setLockConfirmScope] = useState<"local" | "global" | null>(null);
   const [isCreateEventOpen, setIsCreateEventOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState<string | undefined>(undefined);
   const selectedEventIdRef = useRef<string | undefined>(undefined);
@@ -233,6 +245,7 @@ export function AdminDashboard() {
       if (res.ok) {
         setAuthMode(res.data.mode);
         setAdminEmailDisplay(res.data.email);
+        setAdminLastSignInAt(res.data.lastSignInAt);
         if (res.data.authenticated) {
           setIsUnlocked(true);
           broadcastAdminAuthEvent("authenticated");
@@ -257,6 +270,7 @@ export function AdminDashboard() {
         }
         setAuthMode(res.data.mode);
         setAdminEmailDisplay(res.data.email);
+        setAdminLastSignInAt(res.data.lastSignInAt);
         if (res.data.authenticated && !isUnlocked) {
           setOtpSent(false);
           setOtpToken("");
@@ -439,8 +453,9 @@ export function AdminDashboard() {
 
   const handleLockSession = async () => {
     playUiTap();
-    setIsLockConfirmOpen(false);
-    await signOutAdminAction();
+    const scope = lockConfirmScope ?? "local";
+    setLockConfirmScope(null);
+    await signOutAdminAction(scope);
     broadcastAdminAuthEvent("signed-out");
     try {
       window.sessionStorage.removeItem(INVITE_SESSION_CODES_KEY);
@@ -452,7 +467,10 @@ export function AdminDashboard() {
     setSnapshot(null);
     setOtpSent(false);
     setOtpToken("");
-    toast({ message: "Admin session locked.", variant: "info" });
+    toast({
+      message: scope === "global" ? "Signed out across all devices." : "Admin session locked.",
+      variant: "info",
+    });
   };
 
   if (isCheckingAuth || (isUnlocked && !snapshot)) {
@@ -764,29 +782,392 @@ export function AdminDashboard() {
         : "events-directory"
       : activeTab;
 
+  // Build live actionable Studio notifications for the TopBar Bell Popover
+  const studioNotifications: WorkspaceNotificationItem[] = (() => {
+    if (!snapshot) return [];
+    const items: WorkspaceNotificationItem[] = [];
+    const nowMs = Date.now();
+    const activeWedges = snapshot.prizes.filter((p) => p.isActive).length;
+
+    if (pendingPayoutCount > 0) {
+      items.push({
+        id: `pending-payouts-${snapshot.event.id}-${pendingPayoutCount}`,
+        title: `${pendingPayoutCount} pending payout${pendingPayoutCount === 1 ? "" : "s"} awaiting dispatch`,
+        description: `${formatPesos(snapshot.analytics.budget.totalPendingPhp)} queued for GCash / gift fulfillment.`,
+        tone: "warning",
+        actionLabel: "Open Payouts →",
+        onClick: () => openEventWorkspace(snapshot.event.id, "payouts"),
+      });
+    }
+
+    if (sidebarBudgetContext.cap > 0 && budgetPct >= 80) {
+      items.push({
+        id: `budget-cap-${snapshot.event.id}-${budgetPct >= 100 ? "100" : "80"}`,
+        title:
+          budgetPct >= 100
+            ? "Event budget cap reached (100%)"
+            : `Event budget at ${budgetPct}% of cap`,
+        description: `${formatPesos(sidebarBudgetContext.awarded)} awarded out of ${formatPesos(sidebarBudgetContext.cap)}.`,
+        tone: budgetPct >= 100 ? "danger" : "warning",
+        actionLabel: "Review Wheel & Cap →",
+        onClick: () => openEventWorkspace(snapshot.event.id, "wheel"),
+      });
+    }
+
+    if (snapshot.event.id && activeWedges < 2) {
+      items.push({
+        id: `wheel-unconfigured-${snapshot.event.id}-${activeWedges}`,
+        title: "Prize Wheel needs at least 2 active wedges",
+        description: `Currently ${activeWedges} active segment${activeWedges === 1 ? "" : "s"} on "${snapshot.event.content.title.en || "Untitled Event"}".`,
+        tone: "info",
+        actionLabel: "Configure Wheel →",
+        onClick: () => openEventWorkspace(snapshot.event.id, "wheel"),
+      });
+    }
+
+    const expiringSoon = snapshot.invites.filter((inv) => {
+      if (inv.status !== "unused" || !inv.expiresAtIso) return false;
+      const diffMs = new Date(inv.expiresAtIso).getTime() - nowMs;
+      return diffMs > 0 && diffMs <= 48 * 60 * 60 * 1000;
+    });
+    if (expiringSoon.length > 0) {
+      items.push({
+        id: `expiring-invites-${snapshot.event.id}-${expiringSoon.length}`,
+        title: `${expiringSoon.length} invite link${expiringSoon.length === 1 ? "" : "s"} expiring within 48h`,
+        description: "Extend expiration or remind recipients before their links expire.",
+        tone: "warning",
+        actionLabel: "Open Invite Links →",
+        onClick: () => openEventWorkspace(snapshot.event.id, "invites"),
+      });
+    }
+
+    for (const part of snapshot.participants.slice(0, 3)) {
+      items.push({
+        id: `recent-spin-${part.spinId}`,
+        title: `${part.displayName} won ${part.rewardType === "cash" ? formatPesos(part.amountPhp) : part.prizeLabel.en}`,
+        description: `${part.prizeTierName.en} · Status: ${part.payoutStatus.toUpperCase()}`,
+        tone: "success",
+        timestampLabel: new Date(part.spunAtIso).toLocaleTimeString("en-PH", {
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Asia/Manila",
+        }),
+        actionLabel: "View Winner →",
+        onClick: () => openEventWorkspace(snapshot.event.id, "payouts"),
+      });
+    }
+
+    return items;
+  })();
+
+  // Build smart Command Search suggestions & contextual recommendations
+  const searchSuggestions: WorkspaceSearchSuggestion[] = (() => {
+    const q = globalSearch.trim().toLowerCase();
+    const list: WorkspaceSearchSuggestion[] = [];
+
+    const quickActions: Array<WorkspaceSearchSuggestion & { keywords: string }> = [
+      {
+        id: "qa-new-event",
+        group: "Quick Actions",
+        title: "Create New Event",
+        subtitle: "Start a fresh prize wheel with its own budget cap & invites",
+        badge: "Action",
+        icon: Plus,
+        keywords: "create new event start add",
+        onSelect: () => {
+          setGlobalSearch("");
+          setIsCreateEventOpen(true);
+        },
+      },
+      {
+        id: "qa-overview",
+        group: "Quick Actions",
+        title: "Overview Telemetry HUD",
+        subtitle: "Live gauges, funnel, prize fairness & 3D perf analytics",
+        icon: BarChart3,
+        keywords: "overview analytics dashboard telemetry funnel chart",
+        onSelect: () => {
+          setGlobalSearch("");
+          handleSelectPrimaryNav("analytics");
+        },
+      },
+      {
+        id: "qa-events",
+        group: "Quick Actions",
+        title: "Events Directory & History",
+        subtitle: "Browse all draft, live, paused, and ended events",
+        icon: CalendarRange,
+        keywords: "events directory history list all",
+        onSelect: () => {
+          setGlobalSearch("");
+          setActiveTab("events");
+          setEventsViewMode("directory");
+        },
+      },
+      ...(snapshot?.event.id
+        ? [
+            {
+              id: "qa-wheel",
+              group: "Quick Actions" as const,
+              title: "Wheel & Prizes Editor",
+              subtitle: `Edit wedges, odds & live preview for ${snapshot.event.content.title.en || "active event"}`,
+              icon: Disc,
+              keywords: "wheel prizes wedges odds colors stock preview",
+              onSelect: () => {
+                setGlobalSearch("");
+                openEventWorkspace(snapshot.event.id, "wheel");
+              },
+            },
+            {
+              id: "qa-invites",
+              group: "Quick Actions" as const,
+              title: "Invite Links & Branded QR Pass",
+              subtitle: "Generate one-time invite links, edit chat message & download QR",
+              icon: QrCode,
+              keywords: "invite link qr code pass generate share",
+              onSelect: () => {
+                setGlobalSearch("");
+                openEventWorkspace(snapshot.event.id, "invites");
+              },
+            },
+            {
+              id: "qa-payouts",
+              group: "Quick Actions" as const,
+              title: "Payouts & Winners Queue",
+              subtitle: "View full GCash numbers, mark paid & export CSV",
+              icon: Send,
+              keywords: "payouts winners gcash paid pending csv",
+              onSelect: () => {
+                setGlobalSearch("");
+                openEventWorkspace(snapshot.event.id, "payouts");
+              },
+            },
+            {
+              id: "qa-event-settings",
+              group: "Quick Actions" as const,
+              title: "Event Settings & Lifecycle",
+              subtitle: "Change Draft/Live status, budget cap, end date & toggles",
+              icon: Sliders,
+              keywords: "event settings status budget cap audio guardian wall",
+              onSelect: () => {
+                setGlobalSearch("");
+                openEventWorkspace(snapshot.event.id, "settings");
+              },
+            },
+          ]
+        : []),
+      {
+        id: "qa-appearance",
+        group: "Quick Actions",
+        title: "Appearance & Studio Backdrop",
+        subtitle: "Switch between Classic Emerald-Teal and Zero Sapphire-Blue",
+        icon: Palette,
+        keywords: "appearance theme backdrop color sapphire emerald",
+        onSelect: () => {
+          setGlobalSearch("");
+          setActiveTab("settings");
+          setSettingsSubPage("appearance");
+        },
+      },
+      {
+        id: "qa-audit",
+        group: "Quick Actions",
+        title: "Audit Log & Vault Export",
+        subtitle: "Inspect admin mutation history and export JSON backup",
+        icon: Database,
+        keywords: "audit log history backup export json vault",
+        onSelect: () => {
+          setGlobalSearch("");
+          setActiveTab("settings");
+          setSettingsSubPage("audit");
+        },
+      },
+      {
+        id: "qa-account",
+        group: "Quick Actions",
+        title: "Account & Session",
+        subtitle: "Manage signed-in organizer session & sign out devices",
+        icon: UserCheck,
+        keywords: "account session sign out lock security",
+        onSelect: () => {
+          setGlobalSearch("");
+          setActiveTab("settings");
+          setSettingsSubPage("account");
+        },
+      },
+    ];
+
+    // When query is empty: show smart contextual Recommendations + top Quick Actions
+    if (!q) {
+      if (!snapshot || snapshot.events.length === 0) {
+        list.push({
+          id: "rec-first-event",
+          group: "Recommended",
+          title: "Create your first Prize Wheel event",
+          subtitle: "Set up budget cap, wedges & one-time invite links",
+          badge: "Start",
+          icon: Sparkles,
+          onSelect: () => setIsCreateEventOpen(true),
+        });
+      } else {
+        const activeWedgesCount = snapshot.prizes.filter((p) => p.isActive).length;
+        if (activeWedgesCount < 2) {
+          list.push({
+            id: "rec-add-wedges",
+            group: "Recommended",
+            title: "Configure at least 2 active wheel wedges",
+            subtitle: `${snapshot.event.content.title.en || "Current event"} currently has ${activeWedgesCount} wedge(s)`,
+            badge: "Setup",
+            icon: Disc,
+            onSelect: () => openEventWorkspace(snapshot.event.id, "wheel"),
+          });
+        }
+        if (pendingPayoutCount > 0) {
+          list.push({
+            id: "rec-pending-payouts",
+            group: "Recommended",
+            title: `Process ${pendingPayoutCount} pending payout${pendingPayoutCount === 1 ? "" : "s"}`,
+            subtitle: `${formatPesos(snapshot.analytics.budget.totalPendingPhp)} awaiting dispatch`,
+            badge: "Action",
+            icon: Send,
+            onSelect: () => openEventWorkspace(snapshot.event.id, "payouts"),
+          });
+        }
+        if (snapshot.invites.length === 0) {
+          list.push({
+            id: "rec-first-invite",
+            group: "Recommended",
+            title: "Generate your first one-time Invite Link & QR Pass",
+            subtitle: `Shareable link for ${snapshot.event.content.title.en || "this event"}`,
+            badge: "Next",
+            icon: QrCode,
+            onSelect: () => openEventWorkspace(snapshot.event.id, "invites"),
+          });
+        }
+      }
+
+      for (const qa of quickActions.slice(0, 6)) {
+        list.push(qa);
+      }
+      return list;
+    }
+
+    // Live filtered search across Events, Participants, Invites, Prizes & Quick Actions
+    if (snapshot) {
+      for (const ev of snapshot.events) {
+        if (
+          ev.titleEn.toLowerCase().includes(q) ||
+          ev.slug.toLowerCase().includes(q) ||
+          ev.status.toLowerCase().includes(q)
+        ) {
+          list.push({
+            id: `sr-ev-${ev.id}`,
+            group: "Events",
+            title: ev.titleEn || "Untitled Event",
+            subtitle: `Cap ${formatPesos(ev.budgetCapPhp)} · ${ev.prizesCount} wedges · ${ev.invitesCount} invites`,
+            badge: ev.status,
+            icon: CalendarRange,
+            onSelect: () => {
+              setGlobalSearch("");
+              openEventWorkspace(ev.id, "wheel");
+            },
+          });
+        }
+      }
+
+      for (const part of snapshot.participants) {
+        if (
+          part.displayName.toLowerCase().includes(q) ||
+          part.gcashNumberFull.includes(q) ||
+          part.inviteCode.toLowerCase().includes(q) ||
+          part.prizeLabel.en.toLowerCase().includes(q)
+        ) {
+          list.push({
+            id: `sr-part-${part.spinId}`,
+            group: "Participants",
+            title: part.displayName,
+            subtitle: `${part.prizeLabel.en} · ${part.gcashMasked}`,
+            badge: part.payoutStatus,
+            icon: UserCheck,
+            onSelect: () => openEventWorkspace(snapshot.event.id, "payouts"),
+          });
+        }
+      }
+
+      for (const inv of snapshot.invites) {
+        if (
+          inv.nicknameHint.toLowerCase().includes(q) ||
+          inv.codeDisplay.toLowerCase().includes(q) ||
+          inv.status.toLowerCase().includes(q)
+        ) {
+          list.push({
+            id: `sr-inv-${inv.id}`,
+            group: "Invites",
+            title: `${inv.nicknameHint} (${inv.codeDisplay})`,
+            subtitle: inv.expiresAtIso
+              ? `Expires ${new Date(inv.expiresAtIso).toLocaleDateString("en-PH", {
+                  month: "short",
+                  day: "numeric",
+                  timeZone: "Asia/Manila",
+                })}`
+              : "No expiry",
+            badge: inv.status,
+            icon: QrCode,
+            onSelect: () => openEventWorkspace(snapshot.event.id, "invites"),
+          });
+        }
+      }
+
+      for (const pr of snapshot.prizes) {
+        if (
+          pr.tierName.en.toLowerCase().includes(q) ||
+          pr.label.en.toLowerCase().includes(q) ||
+          (pr.rewardType ?? "cash").includes(q)
+        ) {
+          list.push({
+            id: `sr-pr-${pr.id}`,
+            group: "Prizes",
+            title: pr.tierName.en || pr.label.en || "Wheel Wedge",
+            subtitle: `${pr.label.en} · ${pr.weight}% chance`,
+            badge: pr.rewardType ?? "cash",
+            icon: Disc,
+            onSelect: () => {
+              setGlobalSearch("");
+              openEventWorkspace(snapshot.event.id, "wheel");
+            },
+          });
+        }
+      }
+    }
+
+    for (const qa of quickActions) {
+      if (
+        qa.title.toLowerCase().includes(q) ||
+        (qa.subtitle?.toLowerCase().includes(q) ?? false) ||
+        qa.keywords.includes(q)
+      ) {
+        list.push(qa);
+      }
+    }
+
+    return list.slice(0, 14);
+  })();
+
   return (
     <div
       data-cms-theme={isBlueTheme ? "blue" : "classic"}
       className="prompt-radial-bg flex h-dvh w-full flex-col overflow-hidden text-white"
     >
-      {/* 1. CLEAN FULL-WIDTH TOP BAR */}
+      {/* 1. CLEAN FULL-WIDTH TOP BAR WITH COMMAND SEARCH & LIVE NOTIFICATIONS */}
       <WorkspaceTopBar
         brandTitle="Spin the Wheel"
         searchQuery={globalSearch}
-        onSearchChange={(q) => {
-          setGlobalSearch(q);
-          if (q.trim() && activeTab === "analytics") {
-            const lower = q.toLowerCase();
-            if (lower.startsWith("09") || lower.includes("gcash")) {
-              openEventWorkspace(undefined, "payouts");
-            }
-          }
-        }}
-        notificationCount={pendingPayoutCount}
-        onNotificationClick={() => openEventWorkspace(undefined, "payouts")}
+        onSearchChange={setGlobalSearch}
+        searchSuggestions={searchSuggestions}
+        notifications={studioNotifications}
         onOpenSettings={() => handleSelectPrimaryNav("settings")}
         organizerName={adminEmailDisplay ?? "LouValdellon"}
-        onLockSession={() => setIsLockConfirmOpen(true)}
+        onLockSession={() => setLockConfirmScope("local")}
       />
 
       {/* 2. BODY AREA BELOW TOP BAR */}
@@ -875,33 +1256,6 @@ export function AdminDashboard() {
 
               <p className="mt-0.5 text-xs text-white/75">{activeNav?.description}</p>
             </div>
-
-            {activeTab === "analytics" && snapshot && (
-              <div className="flex flex-wrap items-center gap-2">
-                {snapshot.event.id ? (
-                  <Button
-                    variant="cmsPrimary"
-                    size="sm"
-                    onClick={() => openEventWorkspace(snapshot.event.id, "wheel")}
-                  >
-                    <span>Manage Active Event</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                ) : (
-                  <Button
-                    variant="cmsPrimary"
-                    size="sm"
-                    onClick={() => {
-                      playUiTap();
-                      setIsCreateEventOpen(true);
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Create First Event</span>
-                  </Button>
-                )}
-              </div>
-            )}
           </header>
 
           {snapshot && (
@@ -918,10 +1272,18 @@ export function AdminDashboard() {
               >
                 {activeTab === "analytics" && (
                   <AnalyticsPanel
+                    event={snapshot.event}
+                    events={snapshot.events}
+                    prizes={snapshot.prizes}
                     analytics={snapshot.analytics}
                     invites={snapshot.invites}
                     participants={snapshot.participants}
                     auditLogs={snapshot.auditLogs}
+                    onSwitchEvent={(id) => void handleSelectEvent(id)}
+                    onCreateNewEvent={() => {
+                      playUiTap();
+                      setIsCreateEventOpen(true);
+                    }}
                     onNavigateTab={handleLegacyTabJump}
                   />
                 )}
@@ -960,16 +1322,18 @@ export function AdminDashboard() {
                 {activeTab === "settings" && (
                   <SettingsSecurityPanel
                     event={snapshot.event}
+                    events={snapshot.events}
                     invites={snapshot.invites}
                     participants={snapshot.participants}
                     auditLogs={snapshot.auditLogs}
                     authMode={authMode}
                     adminEmail={adminEmailDisplay}
+                    lastSignInAt={adminLastSignInAt}
                     isBlueTheme={isBlueTheme}
                     activePage={settingsSubPage}
                     onChangePage={setSettingsSubPage}
                     onSelectTheme={handleSelectTheme}
-                    onLockSession={() => setIsLockConfirmOpen(true)}
+                    onLockSession={(scope = "local") => setLockConfirmScope(scope)}
                     onUpdated={() => loadSnapshot()}
                   />
                 )}
@@ -991,18 +1355,32 @@ export function AdminDashboard() {
 
       {/* SESSION LOCK CONFIRMATION MODAL */}
       <ConfirmModal
-        open={isLockConfirmOpen}
-        onCancel={() => setIsLockConfirmOpen(false)}
+        open={lockConfirmScope !== null}
+        onCancel={() => setLockConfirmScope(null)}
         onConfirm={handleLockSession}
-        title={authMode === "supabase" ? "Sign Out & Lock Studio" : "Lock Admin Session"}
+        title={
+          lockConfirmScope === "global"
+            ? "Sign Out All Devices"
+            : authMode === "supabase"
+              ? "Sign Out & Lock Studio"
+              : "Lock Admin Session"
+        }
         description={
-          authMode === "supabase"
-            ? "Sign out of your organizer account right now? You will need to verify via email again to unlock the Admin Studio."
-            : "Lock the Admin Studio right now? You will need to re-enter your organizer passcode to unlock it again."
+          lockConfirmScope === "global"
+            ? "Revoke your organizer session across every browser and device? You will need to verify via email again to sign back in."
+            : authMode === "supabase"
+              ? "Sign out of your organizer account on this device? You will need to verify via email again to unlock the Admin Studio."
+              : "Lock the Admin Studio right now? You will need to re-enter your organizer passcode to unlock it again."
         }
         icon={Lock}
         tone="danger"
-        confirmLabel={authMode === "supabase" ? "Sign Out" : "Lock Session"}
+        confirmLabel={
+          lockConfirmScope === "global"
+            ? "Sign Out Everywhere"
+            : authMode === "supabase"
+              ? "Sign Out"
+              : "Lock Session"
+        }
       />
     </div>
   );

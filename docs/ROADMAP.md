@@ -66,15 +66,17 @@ flowchart LR
 
 ---
 
-### 🎯 Phase 5 — Live Supabase, Admin Auth, Turnstile & Service Worker *(Next)*
-- [ ] Connect `@supabase/ssr` server/client adapters (automatically using live Supabase Postgres + `fn_spin()` + Realtime when `.env.local` keys are configured, while keeping the in-memory store fallback for local preview)
-- [ ] Admin login gate (`/admin/login`) with Supabase Auth + `admins` allowlist check
-- [ ] Cloudflare Turnstile widget on the Confirm step
-- [ ] Serwist (`@serwist/next`) service worker caching rules (precache shell & 3D assets; network-only on `/admin/**` and Server Actions)
+### ✅ Phase 5 — Live Supabase, Admin Auth & Hardening *(Completed)*
+- [x] Connected `@supabase/ssr` server/client adapters with live Supabase Postgres, `fn_spin()`, Realtime spins publication, and role/RPC security grants (`0001`–`0003` migrations applied)
+- [x] Admin login gate (`/admin`) with Supabase Email OTP + Magic Link + cross-tab session sync + `admins` allowlist check + global sign-out
+- [x] Cloudflare Turnstile widget on the Confirm step + Postgres-backed rate limiting
+- [x] Event-Centric Admin Studio (`Overview` futuristic HUD telemetry, `Events` Directory + Workspace with Live Preview Wheel, `System Settings` dedicated sub-pages, Command Search & Notifications)
+- [ ] Serwist (`@serwist/next`) production service worker verification on production build
 
 ---
 
-### ⏳ Phase 6 — Mobile E2E Playwright Tests & Production Launch *(Upcoming)*
-- [ ] Playwright E2E test suite on mobile viewport (Pixel 5 / Galaxy A55 `360×800`): Registration → Confirm → Spin → Reveal → Winners Board & duplicate-spin rejection
-- [ ] Lighthouse mobile Performance (≥ 85) and Accessibility (≥ 95) check
-- [ ] Production Vercel + Supabase deployment
+### 🎯 Phase 6 — Guest 3D Polish, Mobile E2E Playwright Tests & Production Launch *(Next)*
+- [x] Playwright 6-viewport responsive harness (`playwright.config.ts`, `tests/e2e/admin-responsive.spec.ts`)
+- [ ] Full Playwright E2E test suite on mobile viewport (Galaxy A55 `360×800` / iPhone 12): Registration → Confirm → Spin → Reveal → Winners Board & duplicate-spin rejection
+- [ ] Lighthouse mobile Performance (≥ 85) and Accessibility (≥ 95) audit
+- [ ] Production Vercel + Supabase deployment & soft launch

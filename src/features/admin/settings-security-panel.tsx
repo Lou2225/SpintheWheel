@@ -15,6 +15,7 @@ import type {
   AdminParticipantRecord,
   AuditLogEntry,
   DynamicEventConfig,
+  EventHistoryItem,
   InviteRecord,
 } from "@/features/spin/server-store";
 import { playUiTap } from "@/lib/audio/sound-effects";
@@ -44,16 +45,18 @@ type AuditFilter = "all" | "events" | "prizes" | "invites" | "payouts";
 
 interface SettingsSecurityPanelProps {
   event: DynamicEventConfig;
+  events: readonly EventHistoryItem[];
   invites: readonly InviteRecord[];
   participants: readonly AdminParticipantRecord[];
   auditLogs: readonly AuditLogEntry[];
   authMode: AdminAuthMode;
   adminEmail: string | null;
+  lastSignInAt: string | null;
   isBlueTheme: boolean;
   activePage: SettingsSubPage | null;
   onChangePage: (page: SettingsSubPage | null) => void;
   onSelectTheme: (blue: boolean) => void;
-  onLockSession: () => void;
+  onLockSession: (scope?: "local" | "global") => void;
   onUpdated: () => Promise<void>;
 }
 
@@ -87,11 +90,13 @@ function classifyAuditAction(action: string): Exclude<AuditFilter, "all"> | "oth
  */
 export function SettingsSecurityPanel({
   event,
+  events,
   invites,
   participants,
   auditLogs,
   authMode,
   adminEmail,
+  lastSignInAt,
   isBlueTheme,
   activePage,
   onChangePage,
@@ -188,7 +193,8 @@ export function SettingsSecurityPanel({
     playUiTap();
     const payload = {
       exportedAt: new Date().toISOString(),
-      event,
+      eventsSummary: events,
+      activeEvent: event,
       invitesCount: invites.length,
       participantsCount: participants.length,
       auditLogs,
@@ -352,6 +358,18 @@ export function SettingsSecurityPanel({
                             ? "Allowlisted Admin (RLS Verified)"
                             : "Local Signed Cookie Session"}
                         </StatusBadge>
+                        {lastSignInAt && (
+                          <span className="font-mono-tech text-[10px] text-white/55">
+                            Last sign-in:{" "}
+                            {new Date(lastSignInAt).toLocaleString("en-PH", {
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              timeZone: "Asia/Manila",
+                            })}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -371,11 +389,22 @@ export function SettingsSecurityPanel({
                   </div>
 
                   <div className="mt-5 flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-end">
+                    {authMode === "supabase" && (
+                      <Button
+                        variant="cmsPill"
+                        size="md"
+                        className="w-full sm:w-auto"
+                        onClick={() => onLockSession("global")}
+                      >
+                        <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" />
+                        <span>Sign Out All Devices</span>
+                      </Button>
+                    )}
                     <Button
                       variant="dangerPill"
                       size="md"
                       className="w-full sm:w-auto"
-                      onClick={onLockSession}
+                      onClick={() => onLockSession("local")}
                     >
                       <Lock className="h-4 w-4 shrink-0" />
                       <span>
