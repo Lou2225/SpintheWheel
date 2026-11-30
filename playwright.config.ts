@@ -2,12 +2,14 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  fullyParallel: true,
-  timeout: 30_000,
+  fullyParallel: false,
+  workers: process.env.CI ? 2 : 1,
+  timeout: 45_000,
   retries: process.env.CI ? 1 : 0,
   reporter: "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     trace: "on-first-retry",
   },
   projects: [

@@ -14,6 +14,7 @@ import {
   fetchInviteAccessAction,
   fetchPublicWallAction,
   submitAndSpinAction,
+  trackAnalyticsEventAction,
 } from "@/features/spin/actions";
 import {
   DEFAULT_EVENT_PRIZES,
@@ -31,8 +32,9 @@ import {
   loadOfflineEntryDraft,
   saveOfflineEntryDraft,
 } from "@/lib/offline/draft-store";
-import { useReducedMotion } from "@/lib/perf/quality-tier";
+import { useQualityTier, useReducedMotion } from "@/lib/perf/quality-tier";
 import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
+import type { AnalyticsEventPayload } from "@/lib/validation/analytics";
 import {
   gcashNumberSchema,
   guestEntrySchema,
@@ -86,6 +88,15 @@ interface PersistedFlowSession {
   guardianName: string;
   consentGiven: boolean;
   spinResult: SpinActionSuccess | null;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function detectDeviceClass(): "mobile" | "tablet" | "desktop" {
+  if (typeof window === "undefined") return "desktop";
+  if (window.innerWidth < 640) return "mobile";
+  if (window.innerWidth < 1024) return "tablet";
+  return "desktop";
 }
 
 interface LandingHeroProps {
@@ -145,6 +156,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   const { locale, messages } = useI18n();
   const { toast } = useToast();
   const reducedMotion = useReducedMotion();
+  const { tier: qualityTier } = useQualityTier();
   const {
     mode,
     skyPalette,
@@ -156,6 +168,31 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     triggerRouletteEntryScene,
     triggerWheelSpin,
   } = useStageDirector();
+
+  const hasTrackedOpenRef = useRef(false);
+  const trackZeroPiiEvent = useCallback(
+    (
+      name: AnalyticsEventPayload["name"],
+      options?: { loadMs?: number | null; segmentIndex?: number },
+    ) => {
+      const evId = eventConfig?.id;
+      if (!evId || !UUID_REGEX.test(evId)) {
+        return;
+      }
+      void trackAnalyticsEventAction({
+        eventId: evId,
+        name,
+        qualityTier,
+        deviceClass: detectDeviceClass(),
+        loadMs: options?.loadMs ?? null,
+        props: {
+          locale,
+          ...(options?.segmentIndex !== undefined ? { segmentIndex: options.segmentIndex } : {}),
+        },
+      });
+    },
+    [eventConfig?.id, qualityTier, locale],
+  );
 
   const [step, setStep] = useState<GuestFlowStep>(initialStep);
   const [previousStepBeforeWall, setPreviousStepBeforeWall] = useState<GuestFlowStep>("form");
@@ -466,6 +503,17 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     };
   }, [inviteCode, initialStep, setMode, refreshPublicEventState, restoreLandedSpinTarget, toast]);
 
+  // Record initial zero-PII invite_opened / wall_viewed telemetry with loadMs once eventConfig is hydrated
+  useEffect(() => {
+    if (hasTrackedOpenRef.current || !eventConfig?.id || !UUID_REGEX.test(eventConfig.id)) {
+      return;
+    }
+    hasTrackedOpenRef.current = true;
+    const loadMs =
+      typeof performance !== "undefined" ? Math.min(120_000, Math.round(performance.now())) : null;
+    trackZeroPiiEvent(initialStep === "wall" ? "wall_viewed" : "invite_opened", { loadMs });
+  }, [eventConfig?.id, initialStep, trackZeroPiiEvent]);
+
   // Continuously save offline draft to IndexedDB (24h TTL) while filling out the registration form
   useEffect(() => {
     if (!hasHydratedSession || step !== "form") {
@@ -544,6 +592,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   const handleOpenWall = () => {
     setIsPrizeModalOpen(false);
     setPreviousStepBeforeWall(step === "wall" ? "form" : step);
+    trackZeroPiiEvent("wall_viewed");
     navigateWith3DSlide("wall", 1);
   };
 
@@ -636,6 +685,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       consentGiven: parsed.consentGiven,
     });
 
+    trackZeroPiiEvent(isOffline ? "offline_queued" : "form_submitted");
     navigateWith3DSlide("confirm", 1);
   };
 
@@ -658,6 +708,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     playUiTap();
     setIsSubmitting(true);
     setStageError(null);
+    trackZeroPiiEvent("spin_started");
 
     const isDedicatedInvite =
       inviteAccess && inviteAccess.state === "active" && !inviteAccess.isOpenPreview;
@@ -690,6 +741,8 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       landingJitter: response.data.landingJitter,
       onSpinComplete: () => {
         const rewardType = response.data.entry.rewardType ?? "cash";
+        trackZeroPiiEvent("spin_completed", { segmentIndex: response.data.segmentIndex });
+        trackZeroPiiEvent("result_viewed", { segmentIndex: response.data.segmentIndex });
         if (rewardType === "cash" || rewardType === "item") {
           void refreshWallEntries();
           if (!reducedMotion) {
@@ -764,10 +817,16 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     ].join(" ");
 
   const isRouletteSplitStage = step === "stage" || step === "reveal";
+  const isCheckingInvite = inviteAccess === null && initialStep !== "wall";
   const isInviteBlocked =
     inviteAccess?.state === "expired" ||
     inviteAccess?.state === "revoked" ||
     inviteAccess?.state === "not_found";
+  const eventHeadline = eventConfig?.content.title[locale] || messages.intro.greetingDefault;
+  const eventSubtitle = eventConfig?.content.subtitle[locale] || messages.intro.subtitleDefault;
+  const wallTitle = eventConfig?.content.wallTitle[locale] || messages.wall.title;
+  const showGuardianField = eventConfig?.settings.showGuardianField ?? true;
+  const isEventClosed = Boolean(eventConfig?.id && eventConfig.status !== "live");
   const spinOutcomeType = spinResult?.entry.rewardType ?? "cash";
   const isLockedOneTimeSpin =
     inviteAccess?.state === "already_used" ||
@@ -808,6 +867,29 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       {/* Main Responsive Stage Area */}
       <div className="relative my-auto flex min-h-0 w-full flex-1 items-center py-1 sm:py-2">
         <AnimatePresence mode="wait" initial={false}>
+          {/* =====================================================================
+              INVITE VERIFICATION LOADER (Prevents flashing registration form on invalid/expired codes)
+             ===================================================================== */}
+          {isCheckingInvite && step !== "wall" && (
+            <motion.div
+              key="scene-verifying-invite"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="mx-auto flex flex-col items-center justify-center text-center"
+            >
+              <div className="rounded-full border border-white/20 bg-black/50 px-5 py-2.5 shadow-2xl backdrop-blur-xl">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 animate-spin text-[var(--color-accent-gold)]" />
+                  <span className="text-xs font-semibold text-white">
+                    Verifying invite {inviteCode}…
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
           {/* =====================================================================
               INVITE LIFECYCLE BLOCKED SCREEN (Expired, Revoked, or Not Found)
              ===================================================================== */}
@@ -899,7 +981,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
           {/* =====================================================================
               SCENE 4 & 5: ROULETTE STAGE (Mobile Thumb Dock + Desktop Split Layout)
              ===================================================================== */}
-          {isRouletteSplitStage && (
+          {isRouletteSplitStage && !isCheckingInvite && !isInviteBlocked && (
             <Slide3DPanel
               key="panel-roulette-split"
               panelKey="panel-roulette-split"
@@ -1038,7 +1120,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                   <div className="mb-3.5 flex shrink-0 items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Trophy className="h-4 w-4 text-[var(--color-accent-gold)]" />
-                      <h2 className="text-base font-bold text-white">{messages.wall.title}</h2>
+                      <h2 className="text-base font-bold text-white">{wallTitle}</h2>
                     </div>
                     <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/40 px-2.5 py-1 text-[11px] text-[var(--color-accent-gold)]">
                       <Shield className="h-3 w-3" />
@@ -1048,52 +1130,62 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
 
                   <p className="mb-3 text-left text-xs text-white/70">{messages.wall.subtitle}</p>
 
-                  <ScrollArea maxHeightClass="max-h-full" className="min-h-0 flex-1 space-y-2.5">
-                    {wallEntries.map((item) => {
-                      const isJustWon = spinResult?.entry.spinId === item.spinId;
-                      return (
-                        <article
-                          key={item.spinId}
-                          className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 transition-colors ${
-                            isJustWon
-                              ? "border-[var(--color-accent-gold)] bg-[var(--color-accent-gold)]/15 shadow-md"
-                              : "border-white/15 bg-black/40 hover:border-[var(--color-accent-gold)]/50"
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <span
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25"
-                              style={{ backgroundColor: item.prizeColor }}
-                              aria-hidden="true"
-                            >
-                              {item.rewardType === "item" ? (
-                                <Gift className="h-3.5 w-3.5 text-white" />
-                              ) : (
-                                <Sparkles className="h-3.5 w-3.5 text-white" />
-                              )}
-                            </span>
-                            <div className="text-left">
-                              <h3 className="text-xs font-bold text-white sm:text-sm">
-                                {item.displayName}
-                              </h3>
-                              <p className="font-mono text-[11px] text-white/65">
-                                {item.gcashMasked}
+                  {wallEntries.length === 0 ? (
+                    <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/25 px-4 py-10 text-center">
+                      <Trophy className="mb-2 h-7 w-7 text-[var(--color-accent-gold)]/70" />
+                      <p className="text-xs font-bold text-white">No winners recorded yet</p>
+                      <p className="mt-1 max-w-[220px] text-[11px] text-white/60">
+                        Be the first to spin the 3D wheel and appear on {wallTitle}.
+                      </p>
+                    </div>
+                  ) : (
+                    <ScrollArea maxHeightClass="max-h-full" className="min-h-0 flex-1 space-y-2.5">
+                      {wallEntries.map((item) => {
+                        const isJustWon = spinResult?.entry.spinId === item.spinId;
+                        return (
+                          <article
+                            key={item.spinId}
+                            className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 transition-colors ${
+                              isJustWon
+                                ? "border-[var(--color-accent-gold)] bg-[var(--color-accent-gold)]/15 shadow-md"
+                                : "border-white/15 bg-black/40 hover:border-[var(--color-accent-gold)]/50"
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25"
+                                style={{ backgroundColor: item.prizeColor }}
+                                aria-hidden="true"
+                              >
+                                {item.rewardType === "item" ? (
+                                  <Gift className="h-3.5 w-3.5 text-white" />
+                                ) : (
+                                  <Sparkles className="h-3.5 w-3.5 text-white" />
+                                )}
+                              </span>
+                              <div className="text-left">
+                                <h3 className="text-xs font-bold text-white sm:text-sm">
+                                  {item.displayName}
+                                </h3>
+                                <p className="font-mono text-[11px] text-white/65">
+                                  {item.gcashMasked}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-right">
+                              <p className="text-sm font-extrabold text-[var(--color-accent-gold)] sm:text-base">
+                                {formatWallOutcome(item).primary}
+                              </p>
+                              <p className="text-[11px] text-white/65">
+                                {formatWallOutcome(item).secondary}
                               </p>
                             </div>
-                          </div>
-
-                          <div className="text-right">
-                            <p className="text-sm font-extrabold text-[var(--color-accent-gold)] sm:text-base">
-                              {formatWallOutcome(item).primary}
-                            </p>
-                            <p className="text-[11px] text-white/65">
-                              {formatWallOutcome(item).secondary}
-                            </p>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </ScrollArea>
+                          </article>
+                        );
+                      })}
+                    </ScrollArea>
+                  )}
                 </div>
               </aside>
             </Slide3DPanel>
@@ -1102,7 +1194,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
           {/* =====================================================================
               SCENE 2 & 3: REGISTRATION & CONFIRM (Mobile Compact Card / Desktop Split)
              ===================================================================== */}
-          {(step === "form" || step === "confirm") && !isInviteBlocked && (
+          {(step === "form" || step === "confirm") && !isInviteBlocked && !isCheckingInvite && (
             <Slide3DPanel
               key={`panel-${step}`}
               panelKey={`panel-${step}`}
@@ -1118,12 +1210,10 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                   </div>
 
                   <h1 className="text-4xl font-extrabold tracking-tight text-white xl:text-5xl">
-                    {messages.intro.greetingDefault}
+                    {eventHeadline}
                   </h1>
 
-                  <p className="max-w-md text-sm leading-relaxed text-white/75">
-                    {messages.intro.subtitleDefault}
-                  </p>
+                  <p className="max-w-md text-sm leading-relaxed text-white/75">{eventSubtitle}</p>
                 </div>
 
                 {/* Bottom Prize Tiers & Recent Winners Strip */}
@@ -1158,34 +1248,36 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                     <Trophy className="h-4 w-4 shrink-0 text-[var(--color-accent-gold)]" />
                     <div className="flex items-center gap-2 text-xs text-white/85">
                       <span className="font-semibold text-[var(--color-accent-gold)]">
-                        {messages.wall.title}:
+                        {wallTitle}:
                       </span>
-                      {wallEntries.slice(0, 2).map((entry) => (
-                        <span
-                          key={entry.spinId}
-                          className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px]"
-                        >
-                          <strong className="text-white">{entry.displayName}</strong> •{" "}
-                          <span className="text-[var(--color-accent-gold)]">
-                            {formatWallOutcome(entry).primary}
+                      {wallEntries.length === 0 ? (
+                        <span className="text-white/65">Waiting for the first spin</span>
+                      ) : (
+                        wallEntries.slice(0, 2).map((entry) => (
+                          <span
+                            key={entry.spinId}
+                            className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px]"
+                          >
+                            <strong className="text-white">{entry.displayName}</strong> •{" "}
+                            <span className="text-[var(--color-accent-gold)]">
+                              {formatWallOutcome(entry).primary}
+                            </span>
                           </span>
-                        </span>
-                      ))}
+                        ))
+                      )}
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* RIGHT FORM / CONFIRM COLUMN (Mobile-first compact card, Desktop 5 cols) */}
-              <div className="mx-auto w-full max-w-lg lg:col-span-5">
+              <div className="custom-scroll-area mx-auto max-h-full w-full max-w-lg overflow-y-auto pr-0.5 lg:col-span-5">
                 {/* Mobile-only compact title & prize preview pill */}
                 <div className="mb-2.5 text-center lg:hidden">
-                  <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-                    {messages.intro.greetingDefault}
-                  </h1>
-                  <p className="mt-0.5 text-[11px] text-white/75 sm:text-xs">
-                    {messages.intro.subtitleDefault}
+                  <p className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    {eventHeadline}
                   </p>
+                  <p className="mt-0.5 text-[11px] text-white/75 sm:text-xs">{eventSubtitle}</p>
                 </div>
 
                 {step === "form" ? (
@@ -1230,6 +1322,19 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                       </div>
                     </div>
 
+                    {isEventClosed && eventConfig && (
+                      <output className="mb-3 flex items-start gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 py-2 text-left text-[11px] leading-snug text-amber-100">
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span>
+                          {eventConfig.status === "ended"
+                            ? "This event has concluded. You can still view the Winners Board."
+                            : eventConfig.status === "paused"
+                              ? "This event is currently paused by the organizer. Please check back shortly."
+                              : "This event is still in setup mode and not accepting spins yet."}
+                        </span>
+                      </output>
+                    )}
+
                     <div className="space-y-2.5 text-left sm:space-y-3">
                       {/* Field 1: Full Name */}
                       <div>
@@ -1267,8 +1372,12 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                         />
                       </div>
 
-                      {/* Aligned 2-Column Row: GCash Number & Guardian / Representative */}
-                      <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 sm:gap-3">
+                      {/* Aligned Row: GCash Number & Optional Guardian / Representative */}
+                      <div
+                        className={`grid grid-cols-1 items-start gap-2.5 sm:gap-3 ${
+                          showGuardianField ? "sm:grid-cols-2" : ""
+                        }`}
+                      >
                         <div>
                           <label
                             htmlFor="gcashNumber"
@@ -1304,38 +1413,40 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                           />
                         </div>
 
-                        <div>
-                          <label
-                            htmlFor="guardianName"
-                            className={`mb-1 block truncate text-xs font-semibold leading-5 transition-colors ${
-                              fieldErrors.guardianName ? "text-rose-300" : "text-white/75"
-                            }`}
-                          >
-                            {messages.entry.guardianLabel}
-                          </label>
-                          <input
-                            ref={guardianInputRef}
-                            id="guardianName"
-                            type="text"
-                            maxLength={50}
-                            value={guardianName}
-                            onChange={(e) => {
-                              setGuardianName(e.target.value);
-                              setDirtyFields((prev) => ({ ...prev, guardianName: true }));
-                            }}
-                            onBlur={() => handleFieldBlur("guardianName", guardianName)}
-                            placeholder={messages.entry.guardianPlaceholder}
-                            aria-invalid={Boolean(fieldErrors.guardianName)}
-                            aria-describedby={
-                              fieldErrors.guardianName ? "guardianName-validation-msg" : undefined
-                            }
-                            className={getFieldInputClasses(Boolean(fieldErrors.guardianName))}
-                          />
-                          <FieldValidationMessage
-                            id="guardianName-validation-msg"
-                            message={fieldErrors.guardianName}
-                          />
-                        </div>
+                        {showGuardianField && (
+                          <div>
+                            <label
+                              htmlFor="guardianName"
+                              className={`mb-1 block truncate text-xs font-semibold leading-5 transition-colors ${
+                                fieldErrors.guardianName ? "text-rose-300" : "text-white/75"
+                              }`}
+                            >
+                              {messages.entry.guardianLabel}
+                            </label>
+                            <input
+                              ref={guardianInputRef}
+                              id="guardianName"
+                              type="text"
+                              maxLength={50}
+                              value={guardianName}
+                              onChange={(e) => {
+                                setGuardianName(e.target.value);
+                                setDirtyFields((prev) => ({ ...prev, guardianName: true }));
+                              }}
+                              onBlur={() => handleFieldBlur("guardianName", guardianName)}
+                              placeholder={messages.entry.guardianPlaceholder}
+                              aria-invalid={Boolean(fieldErrors.guardianName)}
+                              aria-describedby={
+                                fieldErrors.guardianName ? "guardianName-validation-msg" : undefined
+                              }
+                              className={getFieldInputClasses(Boolean(fieldErrors.guardianName))}
+                            />
+                            <FieldValidationMessage
+                              id="guardianName-validation-msg"
+                              message={fieldErrors.guardianName}
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {/* Field 4: Consent Checkbox */}
@@ -1377,7 +1488,14 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                       </div>
                     </div>
 
-                    <Button type="submit" variant="primary" size="lg" fullWidth className="mt-3.5">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="lg"
+                      fullWidth
+                      disabled={isEventClosed}
+                      className="mt-3.5"
+                    >
                       {messages.entry.continueToConfirm}
                     </Button>
                   </form>
@@ -1460,46 +1578,56 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                   </div>
                 </div>
 
-                <ScrollArea maxHeightClass="max-h-full" className="min-h-0 flex-1 space-y-2.5">
-                  {wallEntries.map((item) => {
-                    const formatted = formatWallOutcome(item);
-                    return (
-                      <article
-                        key={item.spinId}
-                        className="flex items-center justify-between rounded-2xl border border-white/15 bg-black/45 px-3.5 py-2.5"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25"
-                            style={{ backgroundColor: item.prizeColor }}
-                            aria-hidden="true"
-                          >
-                            {item.rewardType === "item" ? (
-                              <Gift className="h-3.5 w-3.5 text-white" />
-                            ) : (
-                              <Sparkles className="h-3.5 w-3.5 text-white" />
-                            )}
-                          </span>
-                          <div className="text-left">
-                            <h2 className="text-xs font-bold text-white sm:text-sm">
-                              {item.displayName}
-                            </h2>
-                            <p className="font-mono text-[11px] text-white/65">
-                              {item.gcashMasked}
-                            </p>
+                {wallEntries.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/25 px-5 py-12 text-center">
+                    <Trophy className="mb-2.5 h-8 w-8 text-[var(--color-accent-gold)]/75" />
+                    <p className="text-sm font-bold text-white">No winners on {wallTitle} yet</p>
+                    <p className="mt-1 max-w-xs text-xs text-white/60">
+                      Completed spins will appear here live with privacy-masked GCash numbers.
+                    </p>
+                  </div>
+                ) : (
+                  <ScrollArea maxHeightClass="max-h-full" className="min-h-0 flex-1 space-y-2.5">
+                    {wallEntries.map((item) => {
+                      const formatted = formatWallOutcome(item);
+                      return (
+                        <article
+                          key={item.spinId}
+                          className="flex items-center justify-between rounded-2xl border border-white/15 bg-black/45 px-3.5 py-2.5"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25"
+                              style={{ backgroundColor: item.prizeColor }}
+                              aria-hidden="true"
+                            >
+                              {item.rewardType === "item" ? (
+                                <Gift className="h-3.5 w-3.5 text-white" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5 text-white" />
+                              )}
+                            </span>
+                            <div className="text-left">
+                              <h2 className="text-xs font-bold text-white sm:text-sm">
+                                {item.displayName}
+                              </h2>
+                              <p className="font-mono text-[11px] text-white/65">
+                                {item.gcashMasked}
+                              </p>
+                            </div>
                           </div>
-                        </div>
 
-                        <div className="text-right">
-                          <p className="text-sm font-extrabold text-[var(--color-accent-gold)] sm:text-base">
-                            {formatted.primary}
-                          </p>
-                          <p className="text-[11px] text-white/65">{formatted.secondary}</p>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </ScrollArea>
+                          <div className="text-right">
+                            <p className="text-sm font-extrabold text-[var(--color-accent-gold)] sm:text-base">
+                              {formatted.primary}
+                            </p>
+                            <p className="text-[11px] text-white/65">{formatted.secondary}</p>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </ScrollArea>
+                )}
               </div>
             </Slide3DPanel>
           )}
@@ -1515,7 +1643,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
         glowColorHex={spinResult?.entry.prizeColor}
         footer={
           spinResult && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
               {isLockedOneTimeSpin ? (
                 <Button variant="secondary" size="lg" fullWidth asChild>
                   <Link href="/">
