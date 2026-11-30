@@ -7,6 +7,12 @@ import {
   type PrizeTierItem,
 } from "@/features/spin/server-store";
 import {
+  BUILT_IN_SCENERY_PRESETS,
+  type BuiltInSceneryId,
+  type ThemePreset,
+  resolveEventThemePreset,
+} from "@/themes";
+import {
   type ReactNode,
   createContext,
   useCallback,
@@ -255,6 +261,7 @@ interface StageDirectorContextValue {
   mode: StageMode;
   timePhase: TimeOfDayPhase;
   skyPalette: SkyPalette;
+  activeTheme: ThemePreset;
   accentHex: string;
   transitionBurstId: number;
   spinTarget: ActiveSpinTarget | null;
@@ -288,6 +295,7 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
   const [spinTarget, setSpinTarget] = useState<ActiveSpinTarget | null>(null);
   const [activePrizes, setActivePrizes] = useState<readonly PrizeTierItem[]>(DEFAULT_EVENT_PRIZES);
   const [eventConfig, setEventConfig] = useState<DynamicEventConfig | null>(null);
+  const [previewSceneryId, setPreviewSceneryId] = useState<BuiltInSceneryId | null>(null);
 
   const refreshPublicEventState = useCallback(async (eventId?: string) => {
     const res = await fetchPublicEventStateAction(eventId);
@@ -299,37 +307,68 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const activeTheme = useMemo(
+    () => resolveEventThemePreset(previewSceneryId ?? eventConfig?.themePreset),
+    [previewSceneryId, eventConfig?.themePreset],
+  );
+
   // Sync with the user's real-world local clock and dynamic event config on mount
   useEffect(() => {
     const currentPhase = resolveTimeOfDayPhase(new Date().getHours());
     setTimePhase(currentPhase);
-    const list = TIME_OF_DAY_PALETTES[currentPhase];
-    const initial = list[0] ?? FALLBACK_PALETTE;
-    applySkyPaletteToDocument(initial);
-
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("previewScenery");
+      const matched = BUILT_IN_SCENERY_PRESETS.find((p) => p.id === param);
+      if (matched) {
+        setPreviewSceneryId(matched.id);
+      }
+    }
     void refreshPublicEventState();
   }, [refreshPublicEventState]);
 
   const currentPhaseList = TIME_OF_DAY_PALETTES[timePhase];
-  const activePalette =
+  const timeOfDayPalette =
     currentPhaseList[variantIndex % currentPhaseList.length] ?? FALLBACK_PALETTE;
 
+  const activePalette = useMemo<SkyPalette>(() => {
+    if (activeTheme.scenery.dynamicTimeOfDay) {
+      return timeOfDayPalette;
+    }
+    return {
+      id: `scenery-${activeTheme.id}`,
+      phase: timePhase,
+      label: activeTheme.displayName,
+      inner: activeTheme.scenery.skyInnerHex,
+      mid: activeTheme.scenery.skyMidHex,
+      outer: activeTheme.scenery.skyOuterHex,
+      accentHex: activeTheme.scenery.pointLightHex,
+      surfaceGlass: activeTheme.scenery.surfaceGlass,
+      ambientIntensity: activeTheme.scenery.ambientIntensity,
+    };
+  }, [activeTheme, timeOfDayPalette, timePhase]);
+
+  useEffect(() => {
+    applySkyPaletteToDocument(activePalette);
+  }, [activePalette]);
+
   const advanceSkyPalette = useCallback(() => {
-    const freshPhase = resolveTimeOfDayPhase(new Date().getHours());
-    setTimePhase(freshPhase);
-    setVariantIndex((prev) => {
-      const list = TIME_OF_DAY_PALETTES[freshPhase];
-      const nextIdx = (prev + 1) % list.length;
-      const nextPalette = list[nextIdx] ?? FALLBACK_PALETTE;
-      applySkyPaletteToDocument(nextPalette);
-      return nextIdx;
-    });
+    if (activeTheme.scenery.dynamicTimeOfDay) {
+      const freshPhase = resolveTimeOfDayPhase(new Date().getHours());
+      setTimePhase(freshPhase);
+      setVariantIndex((prev) => {
+        const list = TIME_OF_DAY_PALETTES[freshPhase];
+        return (prev + 1) % list.length;
+      });
+    }
     setTransitionBurstId((c) => c + 1);
-  }, []);
+  }, [activeTheme.scenery.dynamicTimeOfDay]);
 
   // Automatically shift across sub-palettes of the current time-of-day over time
-  // while playing the signature 3D gem implode/explode + 720° wheel spin animation
+  // when using the dynamic Studio Classic scenery.
   useEffect(() => {
+    if (!activeTheme.scenery.dynamicTimeOfDay) {
+      return;
+    }
     const timer = window.setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) {
         return;
@@ -341,7 +380,7 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
     }, AUTO_COLOR_CYCLE_MS);
 
     return () => window.clearInterval(timer);
-  }, [mode, advanceSkyPalette]);
+  }, [mode, advanceSkyPalette, activeTheme.scenery.dynamicTimeOfDay]);
 
   const triggerRouletteEntryScene = useCallback(
     (onArrived?: () => void) => {
@@ -370,6 +409,7 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
       mode,
       timePhase,
       skyPalette: activePalette,
+      activeTheme,
       accentHex: activePalette.accentHex,
       transitionBurstId,
       spinTarget,
@@ -385,6 +425,7 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
       mode,
       timePhase,
       activePalette,
+      activeTheme,
       transitionBurstId,
       spinTarget,
       activePrizes,

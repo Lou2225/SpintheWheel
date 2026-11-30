@@ -42,6 +42,30 @@ export const eventSettingsSchema = z.object({
 });
 
 /**
+ * Allowed built-in 3D stage scenery preset IDs (`events.theme_preset`).
+ */
+export const builtInSceneryIdSchema = z.enum([
+  "studio-default",
+  "christmas",
+  "new-year",
+  "birthday",
+  "halloween",
+  "wishing-pond",
+]);
+
+/**
+ * Normalizes any persisted `events.theme_preset` string (including legacy `"gabi-ng-parol"`)
+ * into a validated built-in scenery ID.
+ */
+export function normalizeThemePresetId(raw: unknown): z.infer<typeof builtInSceneryIdSchema> {
+  if (raw === "gabi-ng-parol") {
+    return "christmas";
+  }
+  const parsed = builtInSceneryIdSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "studio-default";
+}
+
+/**
  * Optional token overrides stored in `events.theme_overrides` JSONB.
  */
 export const hexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
@@ -61,6 +85,17 @@ export const themeOverridesSchema = z
 export type EventContentConfig = z.infer<typeof eventContentSchema>;
 export type EventSettingsConfig = z.infer<typeof eventSettingsSchema>;
 export type ThemeOverridesConfig = z.infer<typeof themeOverridesSchema>;
+
+/**
+ * Safely parses `events.theme_overrides` JSONB from the database with defaults.
+ */
+export function parseThemeOverrides(raw: unknown): ThemeOverridesConfig {
+  const parsed = themeOverridesSchema.safeParse(raw ?? {});
+  if (parsed.success) {
+    return parsed.data;
+  }
+  return {};
+}
 
 /**
  * Safely parses `events.content` JSONB from the database with defaults so malformed

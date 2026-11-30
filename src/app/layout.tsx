@@ -70,7 +70,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
           <I18nProvider>
             <ToastProvider>
               <StageDirectorProvider>
-                <StageMount presetId="studio-default" />
+                <StageMount />
                 <TopControls />
                 <main className="relative z-10 flex h-dvh w-full flex-col overflow-hidden">
                   {children}

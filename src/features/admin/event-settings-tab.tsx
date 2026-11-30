@@ -11,9 +11,11 @@ import { SwitchRow } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { updateAdminEventConfigAction } from "@/features/admin/actions";
+import { SceneryPicker } from "@/features/admin/scenery-picker";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { useStageDirector } from "@/features/spin/stage-director-context";
 import { adminEventFormSchema, sanitizeIntegerInput } from "@/lib/validation/admin";
+import type { BuiltInSceneryId } from "@/themes";
 import { RotateCcw, Save, Sliders } from "lucide-react";
 import { useCallback, useState } from "react";
 
@@ -79,6 +81,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   const [subtitleEn, setSubtitleEn] = useState(event.content.subtitle.en);
   const [wallTitleEn, setWallTitleEn] = useState(event.content.wallTitle.en);
   const [status, setStatus] = useState<DynamicEventConfig["status"]>(event.status);
+  const [themePreset, setThemePreset] = useState<BuiltInSceneryId>(event.themePreset);
   const [budgetCapInput, setBudgetCapInput] = useState(
     event.budgetCapPhp > 0 ? String(event.budgetCapPhp) : "",
   );
@@ -96,6 +99,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   const hasChanges =
     event.id === "" ||
     status !== event.status ||
+    themePreset !== event.themePreset ||
     budgetCapPhp !== event.budgetCapPhp ||
     endsDate !== isoToCalendarDate(event.endsAtIso) ||
     titleEn !== event.content.title.en ||
@@ -142,6 +146,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     const res = await updateAdminEventConfigAction(
       {
         status,
+        themePreset,
         budgetCapPhp: Number(budgetCapPhp) || 0,
         endsAtIso,
         content: {
@@ -176,6 +181,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     }
   }, [
     status,
+    themePreset,
     budgetCapPhp,
     endsDate,
     titleEn,
@@ -197,6 +203,7 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
     setSubtitleEn(event.content.subtitle.en);
     setWallTitleEn(event.content.wallTitle.en);
     setStatus(event.status);
+    setThemePreset(event.themePreset);
     setBudgetCapInput(event.budgetCapPhp > 0 ? String(event.budgetCapPhp) : "");
     setEndsDate(isoToCalendarDate(event.endsAtIso));
     setShowAmounts(event.settings.showAmounts);
@@ -366,6 +373,9 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
               />
             </FormField>
           </div>
+
+          {/* 3D Guest Stage Scenery Selector */}
+          <SceneryPicker value={themePreset} onChange={setThemePreset} />
 
           <div className="grid grid-cols-1 gap-3 pt-1 @xl:grid-cols-2 @3xl:grid-cols-3">
             <SwitchRow

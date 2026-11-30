@@ -1,12 +1,27 @@
 import type { ThemePreset } from "../types";
 
 /**
- * Studio Default 3D Preset — Clean obsidian slate, brushed champagne gold,
- * deep ambient depth, and refined studio lighting suitable for any event.
+ * Studio Classic 3D Preset — Floating obsidian ring dais, dynamic Time-of-Day sky,
+ * brushed champagne gold rim, and floating geometric gems suitable for any event.
  */
 export const STUDIO_DEFAULT_THEME: ThemePreset = {
   id: "studio-default",
-  displayName: "Studio Default",
+  displayName: "Studio Classic",
+  scenery: {
+    tagline: "Dynamic Time-of-Day sky & floating gems",
+    architectureLabel: "Floating Obsidian Dais",
+    diorama: "studio",
+    particleBehavior: "rising-orbs",
+    dynamicTimeOfDay: true,
+    skyInnerHex: "#0b8a78",
+    skyMidHex: "#044e3b",
+    skyOuterHex: "#011411",
+    spotlightHex: "#E5B84B",
+    orbColorHex: "#FDE68A",
+    pointLightHex: "#F5B841",
+    ambientIntensity: 1.05,
+    surfaceGlass: "rgba(6, 22, 34, 0.66)",
+  },
   tokens: {
     surfaceBase: "#06131C",
     surfaceElevated: "#0F2537",

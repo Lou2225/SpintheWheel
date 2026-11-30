@@ -37,7 +37,11 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import type { AnalyticsEventPayload } from "@/lib/validation/analytics";
-import { parseEventContent, parseEventSettings } from "@/lib/validation/event-config";
+import {
+  normalizeThemePresetId,
+  parseEventContent,
+  parseEventSettings,
+} from "@/lib/validation/event-config";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,6 +90,7 @@ interface EventRow {
   id: string;
   slug: string;
   status: string;
+  theme_preset?: string | null;
   budget_cap_php: number;
   content: unknown;
   settings: unknown;
@@ -154,6 +159,7 @@ function mapEventRow(row: EventRow): DynamicEventConfig {
     id: row.id,
     slug: row.slug,
     status: toEventStatus(row.status),
+    themePreset: normalizeThemePresetId(row.theme_preset),
     budgetCapPhp: Number(row.budget_cap_php) || 0,
     content: {
       title: { en: content.title.en, fil: content.title.fil ?? content.title.en },
@@ -199,6 +205,7 @@ function createBlankSupabaseEventConfig(): DynamicEventConfig {
     id: "",
     slug: "",
     status: "draft",
+    themePreset: "studio-default",
     budgetCapPhp: 0,
     content: {
       title: { en: "", fil: "" },
@@ -258,7 +265,9 @@ async function fetchActiveEventRow(
   if (selectedEventId && isUuid(selectedEventId)) {
     const { data: exactRow } = await service
       .from("events")
-      .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+      .select(
+        "id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at, created_at",
+      )
       .eq("id", selectedEventId)
       .maybeSingle();
     if (exactRow) {
@@ -268,7 +277,9 @@ async function fetchActiveEventRow(
 
   const { data: liveRow } = await service
     .from("events")
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+    .select(
+      "id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at, created_at",
+    )
     .eq("status", "live")
     .order("created_at", { ascending: false })
     .limit(1)
@@ -280,7 +291,9 @@ async function fetchActiveEventRow(
 
   const { data: latestRow } = await service
     .from("events")
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+    .select(
+      "id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at, created_at",
+    )
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -379,6 +392,7 @@ async function ensureActiveEventRow(
 
   const slug = initial?.slug?.trim() || slugifyEventTitle(titleEn);
   const status = initial?.status ?? "draft";
+  const themePreset = normalizeThemePresetId(initial?.themePreset ?? "studio-default");
   const budgetCapPhp = Math.max(0, Math.round(initial?.budgetCapPhp ?? 0));
 
   const { data: inserted, error } = await service
@@ -386,14 +400,16 @@ async function ensureActiveEventRow(
     .insert({
       slug,
       status,
-      theme_preset: "gabi-ng-parol",
+      theme_preset: themePreset,
       content,
       default_locale: "en",
       settings,
       budget_cap_php: budgetCapPhp,
       ends_at: initial?.endsAtIso || null,
     })
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+    .select(
+      "id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at, created_at",
+    )
     .single();
 
   if (error || !inserted) {
@@ -1097,6 +1113,7 @@ export async function repoCreateAdminEvent(
 
   const slug = slugifyEventTitle(titleEn);
   const status = payload.status ?? "draft";
+  const themePreset = normalizeThemePresetId(payload.themePreset ?? "studio-default");
   const budgetCapPhp = Math.max(0, Math.round(payload.budgetCapPhp ?? 0));
 
   const { data: inserted, error } = await service
@@ -1104,14 +1121,16 @@ export async function repoCreateAdminEvent(
     .insert({
       slug,
       status,
-      theme_preset: "gabi-ng-parol",
+      theme_preset: themePreset,
       content,
       default_locale: "en",
       settings,
       budget_cap_php: budgetCapPhp,
       ends_at: payload.endsAtIso || null,
     })
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at, created_at")
+    .select(
+      "id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at, created_at",
+    )
     .single();
 
   if (error || !inserted) {
@@ -1173,12 +1192,17 @@ export async function repoUpdateAdminEventConfig(
   });
 
   const nextStatus = payload.status ?? toEventStatus(eventRow.status);
+  const nextThemePreset =
+    payload.themePreset !== undefined
+      ? normalizeThemePresetId(payload.themePreset)
+      : normalizeThemePresetId(eventRow.theme_preset);
   const nextBudgetCap = payload.budgetCapPhp ?? eventRow.budget_cap_php;
 
   const { data: updatedRow } = await service
     .from("events")
     .update({
       status: nextStatus,
+      theme_preset: nextThemePreset,
       budget_cap_php: nextBudgetCap,
       content: nextContent,
       settings: nextSettings,
@@ -1187,15 +1211,20 @@ export async function repoUpdateAdminEventConfig(
       updated_at: new Date().toISOString(),
     })
     .eq("id", eventRow.id)
-    .select("id, slug, status, budget_cap_php, content, settings, ends_at")
+    .select("id, slug, status, theme_preset, budget_cap_php, content, settings, ends_at")
     .single();
 
   await writeAuditLog(
     service,
     actorId,
     "event_config_updated",
-    `Updated event '${nextContent.title.en}' (Status: ${nextStatus.toUpperCase()}, Budget Cap: ${formatPesos(nextBudgetCap)})`,
-    { event_id: eventRow.id, status: nextStatus, budget_cap_php: nextBudgetCap },
+    `Updated event '${nextContent.title.en}' (Status: ${nextStatus.toUpperCase()}, Scenery: ${nextThemePreset}, Budget Cap: ${formatPesos(nextBudgetCap)})`,
+    {
+      event_id: eventRow.id,
+      status: nextStatus,
+      theme_preset: nextThemePreset,
+      budget_cap_php: nextBudgetCap,
+    },
   );
 
   return mapEventRow((updatedRow as EventRow | null) ?? eventRow);

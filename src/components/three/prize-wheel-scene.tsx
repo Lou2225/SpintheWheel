@@ -15,14 +15,12 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   type MeshStandardMaterial,
-  type Points,
 } from "three";
 import { createSegmentLabelTexture } from "./segment-label-texture";
 
 interface PrizeWheelSceneProps {
   theme: ThemePreset;
   animate: boolean;
-  particleCount: number;
 }
 
 interface SpinPhysicsState {
@@ -223,12 +221,13 @@ const FLOATING_GEM_SPECS: readonly FloatingGemSpec[] = [
  * - Real-time cursor/touch tilt & pointer-repelled 3D gems
  * - Time-of-Day adaptive ambient & rim lighting
  */
-export function PrizeWheelScene({ theme, animate, particleCount }: PrizeWheelSceneProps) {
+export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
   const { mode, skyPalette, accentHex, transitionBurstId, spinTarget, activePrizes, setMode } =
     useStageDirector();
   const { size } = useThree();
   const isDesktop = size.width >= 1024;
   const aspect = size.height > 0 ? size.width / size.height : 1;
+  const showStudioGems = theme.scenery.diorama === "studio";
 
   // Responsive wheel scale so narrow mobile viewports (aspect ~0.45 on 360x800)
   // show the entire wheel + top pointer with generous side margins!
@@ -237,7 +236,6 @@ export function PrizeWheelScene({ theme, animate, particleCount }: PrizeWheelSce
   const wheelGroupRef = useRef<Group | null>(null);
   const wheelRotorRef = useRef<Group | null>(null);
   const pointerFlapperRef = useRef<Group | null>(null);
-  const bokehRef = useRef<Points | null>(null);
   const shockwaveMeshRef = useRef<Mesh | null>(null);
   const shockwaveMatRef = useRef<MeshBasicMaterial | null>(null);
   const ledMatRefs = useRef<(MeshStandardMaterial | null)[]>([]);
@@ -375,23 +373,6 @@ export function PrizeWheelScene({ theme, animate, particleCount }: PrizeWheelSce
       spinStateRef.current.shockwaveProgress = 0;
     }
   }, [mode, spinTarget, segmentCount, animate]);
-
-  const bokehPositions = useMemo(() => {
-    const arr = new Float32Array(particleCount * 3);
-    for (let i = 0; i < particleCount; i++) {
-      const seed1 = Math.sin(i * 12.9898) * 43758.5453;
-      const seed2 = Math.sin(i * 78.233) * 43758.5453;
-      const seed3 = Math.sin(i * 39.425) * 43758.5453;
-      const rx = seed1 - Math.floor(seed1);
-      const ry = seed2 - Math.floor(seed2);
-      const rz = seed3 - Math.floor(seed3);
-
-      arr[i * 3] = (rx - 0.5) * 13;
-      arr[i * 3 + 1] = (ry - 0.5) * 8;
-      arr[i * 3 + 2] = -3.2 - rz * 4;
-    }
-    return arr;
-  }, [particleCount]);
 
   useFrame((state, delta) => {
     const elapsed = state.clock.elapsedTime;
@@ -660,59 +641,44 @@ export function PrizeWheelScene({ theme, animate, particleCount }: PrizeWheelSce
         wheelRotorRef.current.rotation.z += delta * 0.22;
       }
     }
-
-    if (bokehRef.current) {
-      bokehRef.current.rotation.y = elapsed * 0.035;
-    }
   });
 
-  const rimAccentColor = accentHex || theme.tokens.accentGold;
+  const rimAccentColor = theme.scenery.dynamicTimeOfDay
+    ? accentHex || theme.tokens.accentGold
+    : theme.scenery.pointLightHex;
 
   return (
     <group>
-      {/* Time-of-Day Adaptive Studio Lighting */}
+      {/* Scenery-Adaptive Studio & Diorama Lighting */}
       <ambientLight intensity={skyPalette.ambientIntensity} color={theme.tokens.textPrimary} />
       <directionalLight position={[3, 4, 5]} intensity={1.85} color="#FFFFFF" />
       <pointLight position={[2.8, 3.2, 4.2]} intensity={20} color={rimAccentColor} />
-      <pointLight position={[-3.2, -2.2, 3.5]} intensity={12} color={theme.tokens.accentPrimary} />
+      <pointLight position={[-3.2, -2.2, 3.5]} intensity={14} color={theme.tokens.accentPrimary} />
 
-      {/* Layer 1: Ambient 3D Studio Bokeh Particles */}
-      <points ref={bokehRef}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[bokehPositions, 3]} />
-        </bufferGeometry>
-        <pointsMaterial
-          size={0.075}
-          color={rimAccentColor}
-          transparent
-          opacity={0.68}
-          depthWrite={false}
-        />
-      </points>
-
-      {/* Layer 1.5: 12 Floating, Pointer-Repelled 3D Gems & Coins */}
-      {FLOATING_GEM_SPECS.map((gem, idx) => (
-        <mesh
-          key={gem.id}
-          ref={(el) => {
-            gemMeshRefs.current[idx] = el;
-          }}
-          position={[gem.baseX, gem.baseY, gem.baseZ]}
-          scale={gem.scale}
-        >
-          {gem.shape === "octa" && <octahedronGeometry args={[1, 0]} />}
-          {gem.shape === "dodeca" && <dodecahedronGeometry args={[0.95, 0]} />}
-          {gem.shape === "torus" && <torusGeometry args={[0.75, 0.28, 16, 32]} />}
-          {gem.shape === "coin" && <cylinderGeometry args={[0.9, 0.9, 0.24, 24]} />}
-          <meshStandardMaterial
-            color={idx % 2 === 0 ? rimAccentColor : gem.color}
-            emissive={mode === "landed" ? rimAccentColor : gem.color}
-            emissiveIntensity={mode === "landed" ? 0.65 : 0.25}
-            metalness={0.82}
-            roughness={0.18}
-          />
-        </mesh>
-      ))}
+      {/* Layer 1.5: 12 Floating, Pointer-Repelled 3D Gems & Coins (Studio Classic only) */}
+      {showStudioGems &&
+        FLOATING_GEM_SPECS.map((gem, idx) => (
+          <mesh
+            key={gem.id}
+            ref={(el) => {
+              gemMeshRefs.current[idx] = el;
+            }}
+            position={[gem.baseX, gem.baseY, gem.baseZ]}
+            scale={gem.scale}
+          >
+            {gem.shape === "octa" && <octahedronGeometry args={[1, 0]} />}
+            {gem.shape === "dodeca" && <dodecahedronGeometry args={[0.95, 0]} />}
+            {gem.shape === "torus" && <torusGeometry args={[0.75, 0.28, 16, 32]} />}
+            {gem.shape === "coin" && <cylinderGeometry args={[0.9, 0.9, 0.24, 24]} />}
+            <meshStandardMaterial
+              color={idx % 2 === 0 ? rimAccentColor : gem.color}
+              emissive={mode === "landed" ? rimAccentColor : gem.color}
+              emissiveIntensity={mode === "landed" ? 0.65 : 0.25}
+              metalness={0.82}
+              roughness={0.18}
+            />
+          </mesh>
+        ))}
 
       {/* Layer 2: Solid 3D Segmented Prize Wheel + Attached Top Pointer Flapper */}
       <group ref={wheelGroupRef} position={[0, 0, -0.35]} scale={mobileResponsiveScale}>

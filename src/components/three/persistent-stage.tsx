@@ -1,5 +1,6 @@
 "use client";
 
+import { useStageDirector } from "@/features/spin/stage-director-context";
 import { useQualityTier } from "@/lib/perf/quality-tier";
 import { resolveThemePreset } from "@/themes";
 import { PerformanceMonitor } from "@react-three/drei";
@@ -7,6 +8,7 @@ import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import { useEffect, useState } from "react";
 import { PrizeWheelScene } from "./prize-wheel-scene";
+import { DioramaEnvironment } from "./sceneries/diorama-environment";
 
 interface PersistentStageProps {
   presetId?: string;
@@ -23,13 +25,14 @@ const RISING_ORBS = Array.from({ length: 18 }, (_, i) => ({
 
 /**
  * Single persistent R3F `<Canvas>` shared across guest scenes (`GEMINI.md` §8),
- * layered at `z-0` above the Time-of-Day morphing radial-gradient background
- * with rising translucent orbs and tier-adaptive Bloom.
+ * rendering the active Clash-of-Clans-style 3D architectural diorama + directional
+ * scenery particles alongside the 3D prize wheel and tier-adaptive Bloom.
  */
-export function PersistentStage({ presetId = "studio-default" }: PersistentStageProps) {
+export function PersistentStage({ presetId }: PersistentStageProps) {
+  const { activeTheme } = useStageDirector();
   const { tier, reducedMotion, degradeTier } = useQualityTier();
   const [isTabVisible, setIsTabVisible] = useState(true);
-  const theme = resolveThemePreset(presetId);
+  const theme = presetId ? resolveThemePreset(presetId) : activeTheme;
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -42,21 +45,21 @@ export function PersistentStage({ presetId = "studio-default" }: PersistentStage
   const shouldAnimate = isTabVisible && !reducedMotion;
   const enableBloom = (tier === "high" || tier === "medium") && !reducedMotion;
   const dpr: [number, number] = tier === "high" ? [1, 2] : tier === "medium" ? [1, 1.5] : [0.75, 1];
-  const particleCount = tier === "high" ? 90 : tier === "medium" ? 45 : 18;
+  const particleCount = tier === "high" ? 110 : tier === "medium" ? 55 : 22;
+  const showDomRisingOrbs = shouldAnimate && theme.scenery.particleBehavior === "rising-orbs";
 
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-      {/* Ambient Radial Spotlight Halo behind the 3D Wheel */}
+      {/* Ambient Radial Spotlight Halo behind the 3D Wheel & Diorama */}
       <div
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-700"
         style={{
-          background:
-            "radial-gradient(circle at 38% 48%, rgba(229, 184, 75, 0.14) 0%, rgba(255, 255, 255, 0.05) 35%, transparent 70%)",
+          background: `radial-gradient(circle at 38% 48%, ${theme.scenery.spotlightHex}26 0%, rgba(255, 255, 255, 0.04) 36%, transparent 72%)`,
         }}
       />
 
-      {/* Rising Translucent Orbs */}
-      {shouldAnimate && (
+      {/* Rising Translucent Orbs (Studio Classic only — themed sceneries use 3D SceneryParticles) */}
+      {showDomRisingOrbs && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           {RISING_ORBS.map((orb) => (
             <span
@@ -83,7 +86,13 @@ export function PersistentStage({ presetId = "studio-default" }: PersistentStage
         gl={{ alpha: true, antialias: tier !== "low", powerPreference: "high-performance" }}
       >
         <PerformanceMonitor onDecline={degradeTier} />
-        <PrizeWheelScene theme={theme} animate={shouldAnimate} particleCount={particleCount} />
+        <DioramaEnvironment
+          theme={theme}
+          qualityTier={tier}
+          animate={shouldAnimate}
+          particleCount={particleCount}
+        />
+        <PrizeWheelScene theme={theme} animate={shouldAnimate} />
         {enableBloom && (
           <EffectComposer multisampling={tier === "high" ? 4 : 0}>
             <Bloom

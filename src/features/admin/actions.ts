@@ -43,6 +43,7 @@ import {
   adminPrizeWedgeSchema,
 } from "@/lib/validation/admin";
 import { personNameSchema } from "@/lib/validation/entry";
+import { builtInSceneryIdSchema } from "@/lib/validation/event-config";
 import { z } from "zod";
 
 export interface AdminDashboardSnapshot {
@@ -301,6 +302,13 @@ export async function createAdminEventAction(
     };
   }
 
+  if (payload.themePreset !== undefined) {
+    const presetCheck = builtInSceneryIdSchema.safeParse(payload.themePreset);
+    if (!presetCheck.success) {
+      return { ok: false, error: "Please select a valid built-in stage scenery." };
+    }
+  }
+
   try {
     const created = await repoCreateAdminEvent(payload, auth.actorId);
     return { ok: true, data: created };
@@ -316,6 +324,13 @@ export async function updateAdminEventConfigAction(
   const auth = await requireAdminSession();
   if (!auth.ok) {
     return auth;
+  }
+
+  if (payload.themePreset !== undefined) {
+    const presetCheck = builtInSceneryIdSchema.safeParse(payload.themePreset);
+    if (!presetCheck.success) {
+      return { ok: false, error: "Please select a valid built-in stage scenery." };
+    }
   }
 
   if (payload.content?.title?.en !== undefined || payload.budgetCapPhp !== undefined) {

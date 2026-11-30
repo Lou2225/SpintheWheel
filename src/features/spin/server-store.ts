@@ -7,6 +7,7 @@ import {
   normalizeInviteCode,
 } from "@/lib/security/invite-code";
 import { type WeightedPrizeCandidate, selectWeightedPrize } from "@/lib/spin-math";
+import { type BuiltInSceneryId, normalizeBuiltInSceneryId } from "@/themes";
 
 export type PrizeRewardType = "cash" | "item" | "try_again" | "no_prize";
 
@@ -24,6 +25,7 @@ export interface DynamicEventConfig {
   id: string;
   slug: string;
   status: "draft" | "live" | "paused" | "ended";
+  themePreset: BuiltInSceneryId;
   budgetCapPhp: number;
   content: {
     title: { en: string; fil: string };
@@ -326,6 +328,7 @@ let currentEventConfig: DynamicEventConfig = {
     soundsEnabled: true,
     showGuardianField: true,
   },
+  themePreset: "studio-default",
   endsAtIso: "2026-12-31T23:59:59.000Z",
 };
 
@@ -951,6 +954,10 @@ export function updateAdminEventConfig(next: Partial<DynamicEventConfig>): Dynam
   currentEventConfig = {
     ...currentEventConfig,
     ...next,
+    themePreset:
+      next.themePreset !== undefined
+        ? normalizeBuiltInSceneryId(next.themePreset)
+        : currentEventConfig.themePreset,
     content: next.content
       ? { ...currentEventConfig.content, ...next.content }
       : currentEventConfig.content,
@@ -960,7 +967,7 @@ export function updateAdminEventConfig(next: Partial<DynamicEventConfig>): Dynam
   };
   appendAuditLog(
     "event_config_updated",
-    `Updated event '${currentEventConfig.content.title.en}' (Status: ${currentEventConfig.status.toUpperCase()}, Budget Cap: ${formatPesos(currentEventConfig.budgetCapPhp)})`,
+    `Updated event '${currentEventConfig.content.title.en}' (Status: ${currentEventConfig.status.toUpperCase()}, Scenery: ${currentEventConfig.themePreset}, Budget Cap: ${formatPesos(currentEventConfig.budgetCapPhp)})`,
   );
   return { ...currentEventConfig };
 }

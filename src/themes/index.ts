@@ -1,29 +1,32 @@
-import { STUDIO_DEFAULT_THEME } from "./studio-default";
-import type { ThemePreset } from "./types";
+export {
+  BIRTHDAY_CARNIVAL_THEME,
+  BUILT_IN_SCENERY_PRESETS,
+  CHRISTMAS_PAROL_THEME,
+  HALLOWEEN_ALTAR_THEME,
+  NEW_YEAR_SKYDECK_THEME,
+  WISHING_POND_THEME,
+  normalizeBuiltInSceneryId,
+  resolveEventThemePreset,
+} from "./presets";
+export { STUDIO_DEFAULT_THEME } from "./studio-default";
+export type {
+  BuiltInSceneryId,
+  DioramaStyle,
+  EventThemeOverrides,
+  ParticleBehavior,
+  ThemePreset,
+} from "./types";
 
-export type { ThemePreset } from "./types";
-
-const PRESETS: Record<string, ThemePreset> = {
-  [STUDIO_DEFAULT_THEME.id]: STUDIO_DEFAULT_THEME,
-};
+import { resolveEventThemePreset } from "./presets";
+import type { EventThemeOverrides, ThemePreset } from "./types";
 
 /**
- * Resolves a theme preset by ID with optional token overrides from event config.
- * Always falls back safely to "Studio Default".
+ * Resolves a built-in scenery preset by ID with optional token overrides from event config.
+ * Maps legacy `"gabi-ng-parol"` to Christmas — Parol Plaza and falls back safely to Studio Classic.
  */
 export function resolveThemePreset(
   presetId?: string | null,
-  tokenOverrides?: Partial<ThemePreset["tokens"]> | null,
+  tokenOverrides?: EventThemeOverrides | null,
 ): ThemePreset {
-  const base = (presetId && PRESETS[presetId]) || STUDIO_DEFAULT_THEME;
-  if (!tokenOverrides) {
-    return base;
-  }
-  return {
-    ...base,
-    tokens: {
-      ...base.tokens,
-      ...tokenOverrides,
-    },
-  };
+  return resolveEventThemePreset(presetId, tokenOverrides);
 }

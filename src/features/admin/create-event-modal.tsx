@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { createAdminEventAction } from "@/features/admin/actions";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { adminEventFormSchema, sanitizeIntegerInput } from "@/lib/validation/admin";
+import { BUILT_IN_SCENERY_PRESETS, type BuiltInSceneryId } from "@/themes";
 import { Plus } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
@@ -41,6 +42,15 @@ const STATUS_OPTIONS: readonly DropdownOption<DynamicEventConfig["status"]>[] = 
   },
 ];
 
+const SCENERY_OPTIONS: readonly DropdownOption<BuiltInSceneryId>[] = BUILT_IN_SCENERY_PRESETS.map(
+  (preset) => ({
+    value: preset.id,
+    label: preset.displayName,
+    description: preset.scenery.architectureLabel,
+    badgeColor: preset.scenery.spotlightHex,
+  }),
+);
+
 const END_DATE_PRESETS: readonly DatePickerPreset[] = [
   { label: "+7d", offsetDays: 7 },
   { label: "+30d", offsetDays: 30 },
@@ -66,6 +76,7 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
   const [wallTitleEn, setWallTitleEn] = useState("");
   const [budgetCapInput, setBudgetCapInput] = useState("");
   const [status, setStatus] = useState<DynamicEventConfig["status"]>("draft");
+  const [themePreset, setThemePreset] = useState<BuiltInSceneryId>("studio-default");
   const [endsDate, setEndsDate] = useState("");
   const [showAmounts, setShowAmounts] = useState(true);
   const [showGuardianField, setShowGuardianField] = useState(true);
@@ -80,6 +91,7 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
       setWallTitleEn("");
       setBudgetCapInput("");
       setStatus("draft");
+      setThemePreset("studio-default");
       setEndsDate("");
       setShowAmounts(true);
       setShowGuardianField(true);
@@ -110,6 +122,7 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
 
     const res = await createAdminEventAction({
       status,
+      themePreset,
       budgetCapPhp,
       endsAtIso,
       content: {
@@ -252,6 +265,20 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
             />
           </FormField>
         </div>
+
+        <FormField
+          htmlFor="new-event-scenery"
+          label="Guest Stage 3D Scenery"
+          tooltip="Select the 3D architectural diorama around the floating prize wheel."
+        >
+          <DropdownSelect
+            id="new-event-scenery"
+            value={themePreset}
+            options={SCENERY_OPTIONS}
+            onChange={setThemePreset}
+            ariaLabel="Guest stage 3D scenery"
+          />
+        </FormField>
 
         <FormField htmlFor="new-event-subtitle" label="Registration Subtitle">
           <Input
