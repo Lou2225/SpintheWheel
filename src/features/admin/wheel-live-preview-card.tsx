@@ -6,6 +6,7 @@ import type { PrizeTierItem } from "@/features/spin/server-store";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
 import { useReducedMotion } from "@/lib/perf/quality-tier";
+import { expandPrizesToWheelSlots } from "@/lib/spin-math";
 import { Disc, Play, RotateCcw, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -67,29 +68,35 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
   const [lastWinner, setLastWinner] = useState<PrizeTierItem | null>(null);
 
   const activePrizes = useMemo(() => prizes.filter((p) => p.isActive), [prizes]);
+  const visualSlots = useMemo(() => expandPrizesToWheelSlots(activePrizes), [activePrizes]);
   const totalWeight = useMemo(
     () => activePrizes.reduce((sum, p) => sum + Math.max(0, p.weight), 0),
     [activePrizes],
   );
-  const sliceAngle = activePrizes.length > 0 ? 360 / activePrizes.length : 360;
+  const sliceAngle = visualSlots.length > 0 ? 360 / visualSlots.length : 360;
 
   const handleTestSpin = () => {
-    if (activePrizes.length < 2 || totalWeight <= 0 || isSpinning) return;
+    if (visualSlots.length < 2 || totalWeight <= 0 || isSpinning) return;
     playUiTap();
 
     let threshold = Math.random() * totalWeight;
-    let pickedIdx = 0;
+    let pickedPrizeIdx = 0;
     for (let i = 0; i < activePrizes.length; i++) {
       const w = Math.max(0, activePrizes[i]?.weight ?? 0);
       threshold -= w;
       if (threshold <= 0) {
-        pickedIdx = i;
+        pickedPrizeIdx = i;
         break;
       }
     }
 
-    const picked = activePrizes[pickedIdx] ?? null;
-    const centerOfSlice = pickedIdx * sliceAngle + sliceAngle / 2;
+    const picked = activePrizes[pickedPrizeIdx] ?? null;
+    const matchingSlots = visualSlots.filter((s) => s.prizeIndex === pickedPrizeIdx);
+    const chosenSlot =
+      matchingSlots[Math.floor(Math.random() * matchingSlots.length)] ?? visualSlots[0];
+    const pickedSlotIdx = chosenSlot?.slotIndex ?? 0;
+
+    const centerOfSlice = pickedSlotIdx * sliceAngle + sliceAngle / 2;
     const jitter = (Math.random() - 0.5) * sliceAngle * 0.45;
     const targetMod = (360 - ((centerOfSlice + jitter) % 360) + 360) % 360;
     const currentMod = ((rotationDeg % 360) + 360) % 360;
@@ -118,7 +125,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
         icon={Disc}
         iconVariant="gold"
         title="Live Wheel Preview"
-        subtitle={`${eventTitle || "Untitled Event"} · ${activePrizes.length} active`}
+        subtitle={`${eventTitle || "Untitled Event"} · ${activePrizes.length} prizes · ${visualSlots.length} wedges`}
         tooltip="Reflects your unsaved wedge edits live. Test Spin simulates weighted odds without affecting real stock."
         className="mb-1.5 w-full"
         action={
@@ -138,7 +145,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
         }
       />
 
-      {activePrizes.length < 2 ? (
+      {visualSlots.length < 2 ? (
         <div className="my-auto flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/20 px-5 py-8 text-center">
           <Disc className="mb-2.5 h-8 w-8 text-[#fbcfe8]/65" />
           <p className="text-xs font-bold text-white">Add at least 2 active wedges</p>
@@ -201,7 +208,8 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
                     : "none",
                 }}
               >
-                {activePrizes.map((prize, idx) => {
+                {visualSlots.map((slot, idx) => {
+                  const { prize } = slot;
                   const startAngle = idx * sliceAngle;
                   const endAngle = startAngle + sliceAngle;
                   const midAngle = startAngle + sliceAngle / 2;
@@ -213,7 +221,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
                   const label = resolveWedgeDisplayLabel(prize);
 
                   return (
-                    <g key={prize.id}>
+                    <g key={slot.slotKey}>
                       <path
                         d={describeWedgePath(200, 200, 172, startAngle, endAngle)}
                         fill={prize.color}
@@ -227,7 +235,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
                           textAnchor="middle"
                           dominantBaseline="central"
                           fill="#FFFFFF"
-                          fontSize={activePrizes.length > 8 ? "11" : "13"}
+                          fontSize={visualSlots.length > 8 ? "11" : "13"}
                           fontWeight="800"
                           style={{
                             textShadow: "0 1px 4px rgba(0,0,0,0.75)",
@@ -248,7 +256,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
                             fontFamily: "ui-monospace, SFMono-Regular, monospace",
                           }}
                         >
-                          {pct}%
+                          {slot.totalCopies > 1 ? `${pct}% · ${slot.totalCopies}×` : `${pct}%`}
                         </text>
                       </g>
                     </g>
@@ -286,12 +294,13 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
             variant="cmsPrimary"
             size="sm"
             fullWidth
+            loading={isSpinning}
             className="mt-2"
-            disabled={activePrizes.length < 2 || totalWeight <= 0 || isSpinning}
+            disabled={visualSlots.length < 2 || totalWeight <= 0 || isSpinning}
             onClick={handleTestSpin}
           >
-            <Play className="h-3.5 w-3.5 shrink-0" />
-            <span>{isSpinning ? "Spinning Preview…" : "Test Spin"}</span>
+            {!isSpinning && <Play className="h-3.5 w-3.5 shrink-0" />}
+            <span>{isSpinning ? "Spinning Preview" : "Test Spin"}</span>
           </Button>
         </div>
       )}

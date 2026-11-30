@@ -109,6 +109,12 @@ export const adminPrizeWedgeSchema = z
       .min(0, "Stock cannot be negative.")
       .max(100_000, "Stock cannot exceed 100,000.")
       .nullable(),
+    wheelSlots: z
+      .number()
+      .int("Wheel quantity must be a whole number.")
+      .min(1, "At least 1 wedge copy is required.")
+      .max(6, "Maximum 6 wheel copies per prize.")
+      .default(1),
     color: z.string().regex(HEX_COLOR_REGEX, "Choose a valid 6-digit hex color."),
     isActive: z.boolean(),
   })

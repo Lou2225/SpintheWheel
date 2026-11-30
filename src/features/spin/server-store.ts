@@ -6,7 +6,7 @@ import {
   hashInviteCode,
   normalizeInviteCode,
 } from "@/lib/security/invite-code";
-import { type WeightedPrizeCandidate, selectWeightedPrize } from "@/lib/spin-math";
+import { type WeightedPrizeCandidate, clampWheelSlots, selectWeightedPrize } from "@/lib/spin-math";
 import { type BuiltInSceneryId, normalizeBuiltInSceneryId } from "@/themes";
 
 export type PrizeRewardType = "cash" | "item" | "try_again" | "no_prize";
@@ -17,6 +17,8 @@ export interface PrizeTierItem extends WeightedPrizeCandidate {
   tierName: { en: string; fil: string };
   amountPhp: number;
   stockTotal: number | null;
+  /** Number of visual copies of this prize distributed around the wheel (1–6, default 1) */
+  wheelSlots?: number;
   color: string;
   sortOrder: number;
 }
@@ -975,6 +977,7 @@ export function updateAdminEventConfig(next: Partial<DynamicEventConfig>): Dynam
 export function saveAdminPrizePool(nextPrizes: PrizeTierItem[]): PrizeTierItem[] {
   currentPrizes = nextPrizes.map((p, idx) => ({
     ...p,
+    wheelSlots: clampWheelSlots(p.wheelSlots ?? 1),
     segmentIndex: idx,
     sortOrder: idx,
   }));

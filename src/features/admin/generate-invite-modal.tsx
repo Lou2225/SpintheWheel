@@ -148,8 +148,8 @@ export function GenerateInviteModal({
       }
       size="md"
       footer={
-        <>
-          <Button variant="cmsPill" size="sm" onClick={onClose} disabled={isCreating}>
+        <div className="grid w-full grid-cols-2 gap-2.5">
+          <Button variant="cmsPill" size="sm" fullWidth onClick={onClose} disabled={isCreating}>
             Cancel
           </Button>
           <Button
@@ -157,12 +157,13 @@ export function GenerateInviteModal({
             form="generate-invite-form"
             variant="cmsPrimary"
             size="sm"
-            disabled={isCreating}
+            fullWidth
+            loading={isCreating}
           >
-            <Plus className="h-3.5 w-3.5 shrink-0" />
-            <span>{isCreating ? "Creating…" : "Create Invite Link"}</span>
+            {!isCreating && <Plus className="h-3.5 w-3.5 shrink-0" />}
+            <span>{isCreating ? "Creating" : "Create Invite Link"}</span>
           </Button>
-        </>
+        </div>
       }
     >
       <form id="generate-invite-form" onSubmit={handleSubmit} noValidate className="space-y-4">

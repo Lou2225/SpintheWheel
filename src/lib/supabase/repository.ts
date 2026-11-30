@@ -34,6 +34,7 @@ import {
   maskInviteCode,
   normalizeInviteCode,
 } from "@/lib/security/invite-code";
+import { clampWheelSlots } from "@/lib/spin-math";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import type { AnalyticsEventPayload } from "@/lib/validation/analytics";
@@ -179,7 +180,10 @@ function mapEventRow(row: EventRow): DynamicEventConfig {
   };
 }
 
-function mapPrizeRows(rows: PrizeRow[]): PrizeTierItem[] {
+function mapPrizeRows(
+  rows: PrizeRow[],
+  wheelSlotsByPrizeId?: Record<string, number>,
+): PrizeTierItem[] {
   let activeSegIdx = 0;
   return rows.map((row, idx) => {
     const segIdx = row.is_active ? activeSegIdx++ : idx;
@@ -192,6 +196,7 @@ function mapPrizeRows(rows: PrizeRow[]): PrizeTierItem[] {
       weight: Number(row.weight) || 0,
       stockTotal: row.stock_total,
       stockRemaining: row.stock_remaining,
+      wheelSlots: clampWheelSlots(wheelSlotsByPrizeId?.[row.id] ?? 1),
       color: row.color,
       sortOrder: row.sort_order,
       isActive: row.is_active,
@@ -499,9 +504,13 @@ export async function repoGetPublicEventState(eventId?: string): Promise<{
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true });
 
+  const parsedSettings = parseEventSettings(eventRow.settings);
   return {
     event: mapEventRow(eventRow),
-    prizes: mapPrizeRows((prizeRows as PrizeRow[] | null) ?? []),
+    prizes: mapPrizeRows(
+      (prizeRows as PrizeRow[] | null) ?? [],
+      parsedSettings.wheelSlotsByPrizeId,
+    ),
   };
 }
 
@@ -911,7 +920,11 @@ export async function repoGetAdminDashboardSnapshot(selectedEventId?: string): P
     ]);
 
   const mappedEvent = mapEventRow(eventRow);
-  const mappedPrizes = mapPrizeRows((prizesRes.data as PrizeRow[] | null) ?? []);
+  const eventSettings = parseEventSettings(eventRow.settings);
+  const mappedPrizes = mapPrizeRows(
+    (prizesRes.data as PrizeRow[] | null) ?? [],
+    eventSettings.wheelSlotsByPrizeId,
+  );
   const prizeMap = new Map(mappedPrizes.map((p) => [p.id, p]));
 
   const rawInvites = (invitesRes.data as InviteRow[] | null) ?? [];
@@ -1252,10 +1265,12 @@ export async function repoSaveAdminPrizePool(
 
   const existingIds = new Set(((existingRows as { id: string }[] | null) ?? []).map((r) => r.id));
   const retainedIds = new Set<string>();
+  const nextWheelSlotsByPrizeId: Record<string, number> = {};
 
   for (let idx = 0; idx < prizes.length; idx++) {
     const item = prizes[idx];
     if (!item) continue;
+    const clampedSlots = clampWheelSlots(item.wheelSlots ?? 1);
     const rowPayload = {
       event_id: eventRow.id,
       reward_type: item.rewardType ?? "cash",
@@ -1272,6 +1287,9 @@ export async function repoSaveAdminPrizePool(
 
     if (isUuid(item.id) && existingIds.has(item.id)) {
       retainedIds.add(item.id);
+      if (clampedSlots > 1) {
+        nextWheelSlotsByPrizeId[item.id] = clampedSlots;
+      }
       await service.from("prizes").update(rowPayload).eq("id", item.id);
     } else {
       const { data: inserted } = await service
@@ -1281,9 +1299,23 @@ export async function repoSaveAdminPrizePool(
         .single();
       if (inserted?.id) {
         retainedIds.add(inserted.id);
+        if (clampedSlots > 1) {
+          nextWheelSlotsByPrizeId[inserted.id] = clampedSlots;
+        }
       }
     }
   }
+
+  // Persist wheelSlotsByPrizeId cleanly inside events.settings JSONB (zero DB migration)
+  const currentSettings = parseEventSettings(eventRow.settings);
+  const nextSettings = parseEventSettings({
+    ...currentSettings,
+    wheelSlotsByPrizeId: nextWheelSlotsByPrizeId,
+  });
+  await service
+    .from("events")
+    .update({ settings: nextSettings, updated_at: new Date().toISOString() })
+    .eq("id", eventRow.id);
 
   // Delete removed prizes; if a prize is referenced by historical spins (FK restrict), deactivate it safely.
   for (const oldId of existingIds) {
@@ -1304,7 +1336,7 @@ export async function repoSaveAdminPrizePool(
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true });
 
-  const mapped = mapPrizeRows((refreshedRows as PrizeRow[] | null) ?? []);
+  const mapped = mapPrizeRows((refreshedRows as PrizeRow[] | null) ?? [], nextWheelSlotsByPrizeId);
   await writeAuditLog(
     service,
     actorId,

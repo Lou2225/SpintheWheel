@@ -401,18 +401,22 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
             />
           </div>
 
-          {/* Bottom-Right Save Action Footer */}
-          <div className="mt-5 flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-end">
+          {/* Equal-Width Full-Width Action Footer */}
+          <div
+            className={`mt-5 grid w-full gap-2.5 border-t border-white/10 pt-4 ${
+              hasChanges ? "grid-cols-2" : "grid-cols-1"
+            }`}
+          >
             {hasChanges && (
-              <Tooltip content="Discard unsaved settings">
+              <Tooltip content="Discard unsaved settings" className="w-full">
                 <Button
                   variant="dangerPill"
                   size="md"
-                  className="w-full sm:w-auto"
+                  fullWidth
                   disabled={isSaving}
                   onClick={() => setConfirmAction("discard")}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
                   <span>Discard</span>
                 </Button>
               </Tooltip>
@@ -420,7 +424,8 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
             <Button
               variant="cmsPrimary"
               size="md"
-              className="w-full sm:w-auto"
+              fullWidth
+              loading={isSaving}
               disabled={isSaving}
               onClick={() => {
                 if (validateBeforeSave()) {
@@ -428,8 +433,8 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
                 }
               }}
             >
-              <Save className="h-4 w-4 shrink-0" />
-              <span>{isSaving ? "Saving…" : "Save Settings"}</span>
+              {!isSaving && <Save className="h-4 w-4 shrink-0" />}
+              <span>{isSaving ? "Saving" : "Save Settings"}</span>
             </Button>
           </div>
         </div>

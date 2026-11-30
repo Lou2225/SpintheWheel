@@ -615,12 +615,13 @@ export function InvitesQrPanel({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center justify-end gap-1.5">
+                    <div className="flex w-full shrink-0 items-center gap-1.5 sm:w-auto sm:justify-end">
                       {plaintextCode ? (
                         <>
                           <Button
                             variant="cmsPill"
                             size="sm"
+                            className="flex-1 sm:flex-initial"
                             onClick={() =>
                               handleCopyText(
                                 `link-${inv.id}`,
@@ -645,6 +646,7 @@ export function InvitesQrPanel({
                           <Button
                             variant={isSelectedInDock ? "cmsPrimary" : "cmsPill"}
                             size="sm"
+                            className="flex-1 sm:flex-initial"
                             onClick={() => handleSelectQrPreview(inv, plaintextCode, true)}
                           >
                             <QrCode className="h-3.5 w-3.5" />
@@ -653,10 +655,15 @@ export function InvitesQrPanel({
                         </>
                       ) : (
                         inv.status !== "used" && (
-                          <Tooltip content="Code is SHA-256 hashed in DB. Regenerate for a fresh link & QR.">
+                          <Tooltip
+                            content="Code is SHA-256 hashed in DB. Regenerate for a fresh link & QR."
+                            className="flex-1 sm:flex-initial"
+                          >
                             <Button
                               variant="cmsPill"
                               size="sm"
+                              fullWidth
+                              className="sm:w-auto"
                               onClick={() =>
                                 setConfirmInviteAction({
                                   inviteId: inv.id,

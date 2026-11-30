@@ -124,9 +124,9 @@ export function InviteCodeGate() {
             </div>
 
             <div className="flex flex-col gap-2.5">
-              <Button type="submit" variant="primary" size="lg" fullWidth disabled={isNavigating}>
-                <span>{isNavigating ? "…" : messages.invite.enterCta}</span>
-                <ArrowRight className="h-4 w-4 shrink-0" />
+              <Button type="submit" variant="primary" size="lg" fullWidth loading={isNavigating}>
+                <span>{isNavigating ? "Entering" : messages.invite.enterCta}</span>
+                {!isNavigating && <ArrowRight className="h-4 w-4 shrink-0" />}
               </Button>
 
               <Button variant="secondary" size="md" fullWidth asChild>

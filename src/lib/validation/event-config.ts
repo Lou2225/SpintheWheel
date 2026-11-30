@@ -39,6 +39,7 @@ export const eventSettingsSchema = z.object({
   defaultVolume: z.number().min(0).max(1).default(0.75),
   showGuardianField: z.boolean().default(true),
   introEnabled: z.boolean().default(true),
+  wheelSlotsByPrizeId: z.record(z.string(), z.number().int().min(1).max(6)).optional(),
 });
 
 /**

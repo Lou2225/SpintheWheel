@@ -1,7 +1,9 @@
 import {
   type WeightedPrizeCandidate,
   computeDeterministicLanding,
+  expandPrizesToWheelSlots,
   resolveSegmentFromRotationDeg,
+  resolveVisualSlotIndexForPrize,
   selectWeightedPrize,
 } from "@/lib/spin-math";
 import { describe, expect, it } from "vitest";
@@ -75,6 +77,62 @@ describe("Spin Math & Stock Selection (src/lib/spin-math.ts)", () => {
         { id: "p1", segmentIndex: 0, weight: 10, stockRemaining: 0, isActive: true },
       ];
       expect(() => selectWeightedPrize(exhaustedPool, 0.5)).toThrow("NO_PRIZES_IN_STOCK");
+    });
+  });
+
+  describe("expandPrizesToWheelSlots (opposite-side spacing)", () => {
+    it("places 2 copies of the same prize on exact opposite sides (180° apart)", () => {
+      const prizes = [
+        { id: "p-20", wheelSlots: 2 },
+        { id: "p-50", wheelSlots: 1 },
+        { id: "p-100", wheelSlots: 1 },
+        { id: "p-200", wheelSlots: 1 },
+        { id: "p-500", wheelSlots: 1 },
+      ];
+      const slots = expandPrizesToWheelSlots(prizes);
+      expect(slots).toHaveLength(6);
+
+      const p20Positions = slots.filter((s) => s.prize.id === "p-20").map((s) => s.slotIndex);
+      expect(p20Positions).toEqual([0, 3]);
+    });
+
+    it("interleaves multiple 2-copy prizes symmetrically without adjacent duplicates", () => {
+      const prizes = [
+        { id: "p-20", wheelSlots: 2 },
+        { id: "p-50", wheelSlots: 2 },
+        { id: "p-100", wheelSlots: 1 },
+        { id: "p-200", wheelSlots: 1 },
+        { id: "p-500", wheelSlots: 1 },
+        { id: "p-1000", wheelSlots: 1 },
+      ];
+      const slots = expandPrizesToWheelSlots(prizes);
+      expect(slots).toHaveLength(8);
+
+      const p20 = slots.filter((s) => s.prize.id === "p-20").map((s) => s.slotIndex);
+      const p50 = slots.filter((s) => s.prize.id === "p-50").map((s) => s.slotIndex);
+      expect(p20).toEqual([0, 4]);
+      expect(p50).toEqual([2, 6]);
+    });
+
+    it("deterministically maps a winning prize index to one of its visual slots and lands accurately", () => {
+      const prizes = [
+        { id: "p-20", wheelSlots: 2 },
+        { id: "p-50", wheelSlots: 1 },
+        { id: "p-100", wheelSlots: 1 },
+        { id: "p-500", wheelSlots: 1 },
+      ];
+      const slots = expandPrizesToWheelSlots(prizes);
+      const visualIdxA = resolveVisualSlotIndexForPrize(slots, 0, 0.12);
+      const visualIdxB = resolveVisualSlotIndexForPrize(slots, 0, 0.12);
+      expect(visualIdxA).toBe(visualIdxB);
+      expect(slots[visualIdxA]?.prize.id).toBe("p-20");
+
+      const landing = computeDeterministicLanding({
+        segmentIndex: visualIdxA,
+        segmentCount: slots.length,
+        landingJitter: 0.12,
+      });
+      expect(slots[landing.resolvedSegmentIndex]?.prize.id).toBe("p-20");
     });
   });
 });

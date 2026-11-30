@@ -18,6 +18,7 @@ export interface SegmentedTabsProps<T extends string = string> {
   activeId: T;
   onChange: (id: T) => void;
   ariaLabel?: string;
+  fullWidth?: boolean;
   className?: string;
 }
 
@@ -30,6 +31,7 @@ export function SegmentedTabs<T extends string = string>({
   activeId,
   onChange,
   ariaLabel = "Filter tabs",
+  fullWidth = false,
   className,
 }: SegmentedTabsProps<T>) {
   const reducedMotion = useReducedMotion();
@@ -85,7 +87,9 @@ export function SegmentedTabs<T extends string = string>({
                 playUiTap();
                 onChange(item.id);
               }}
-              className={`font-nav-manrope relative inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold tracking-wide transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none sm:px-3.5 sm:text-xs ${
+              className={`font-nav-manrope relative inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold tracking-wide transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#fbcfe8] focus-visible:outline-none sm:px-3.5 sm:text-xs ${
+                fullWidth ? "flex-1" : ""
+              } ${
                 isActive ? "text-[#011d17]" : "text-white/75 hover:bg-white/10 hover:text-white"
               }`}
             >

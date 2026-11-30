@@ -143,13 +143,14 @@ export function ConfirmModal({
                 variant={isDanger ? "dangerPill" : "cmsPrimary"}
                 size="md"
                 fullWidth
+                loading={isLoading}
                 onClick={() => {
                   playUiTap();
                   onConfirm();
                 }}
                 disabled={isLoading}
               >
-                {isLoading ? "Processing…" : confirmLabel}
+                {isLoading ? "Processing" : confirmLabel}
               </Button>
             </div>
           </motion.dialog>

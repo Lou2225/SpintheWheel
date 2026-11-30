@@ -1,5 +1,6 @@
 "use client";
 
+import { BouncingDots } from "@/components/ui/bouncing-dots";
 import { cn } from "@/lib/utils";
 import { Slot } from "@radix-ui/react-slot";
 import { type VariantProps, cva } from "class-variance-authority";
@@ -53,11 +54,14 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   /** Render as child element via Radix Slot (e.g. wrapping Next.js `<Link>`) */
   asChild?: boolean;
+  /** Shows animated bouncing dots, disables interactions, and marks `aria-busy="true"` */
+  loading?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }
 
 /**
- * Reusable Button primitive (`src/components/ui/button.tsx`) with standardized sizing and variants.
+ * Reusable Button primitive (`src/components/ui/button.tsx`) with standardized sizing,
+ * variants, and built-in `<BouncingDots />` loading feedback.
  */
 export function Button({
   className,
@@ -65,17 +69,42 @@ export function Button({
   size,
   fullWidth,
   asChild = false,
+  loading = false,
+  disabled,
   type = "button",
+  children,
   ref,
   ...props
 }: ButtonProps) {
-  const Comp = asChild ? Slot : "button";
+  if (asChild) {
+    return (
+      <Slot
+        ref={ref}
+        className={cn(buttonVariants({ variant, size, fullWidth }), className)}
+        {...props}
+      >
+        {children}
+      </Slot>
+    );
+  }
+
   return (
-    <Comp
+    <button
       ref={ref}
-      type={asChild ? undefined : type}
+      type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(buttonVariants({ variant, size, fullWidth }), className)}
       {...props}
-    />
+    >
+      {loading ? (
+        <>
+          <span className="truncate">{children}</span>
+          <BouncingDots size={size === "sm" ? "sm" : "md"} className="shrink-0" />
+        </>
+      ) : (
+        children
+      )}
+    </button>
   );
 }

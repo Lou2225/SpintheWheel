@@ -302,24 +302,29 @@ export function SettingsSecurityPanel({
             className="space-y-4"
           >
             {/* Dedicated Sub-Page Breadcrumb Header Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-2.5 backdrop-blur-xl sm:px-4">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <nav
+              aria-label="Settings breadcrumb"
+              className="flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/[0.06] px-2.5 py-2 backdrop-blur-xl sm:px-4 sm:py-2.5"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
                 <Button
                   variant="cmsPill"
                   size="sm"
                   onClick={() => onChangePage(null)}
-                  className="shrink-0"
+                  className="h-8 shrink-0 px-2.5 sm:h-9 sm:px-3.5"
+                  aria-label="Back to System Settings"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5 text-[#fbcfe8]" />
-                  <span>System Settings</span>
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[#fbcfe8]" />
+                  <span className="hidden sm:inline">System Settings</span>
+                  <span className="sm:hidden">Settings</span>
                 </Button>
 
                 {activeCardMeta && (
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="text-white/30" aria-hidden="true">
+                  <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                    <span className="shrink-0 text-white/30" aria-hidden="true">
                       /
                     </span>
-                    <span className="truncate text-sm font-bold text-white">
+                    <span className="truncate text-xs font-bold text-white sm:text-sm">
                       {activeCardMeta.title}
                     </span>
                   </div>
@@ -327,11 +332,16 @@ export function SettingsSecurityPanel({
               </div>
 
               {activeCardMeta && (
-                <StatusBadge variant={activeCardMeta.badgeVariant} dot>
+                <StatusBadge
+                  variant={activeCardMeta.badgeVariant}
+                  size="sm"
+                  dot
+                  className="shrink-0"
+                >
                   {activeCardMeta.badgeText}
                 </StatusBadge>
               )}
-            </div>
+            </nav>
 
             {/* SUB-PAGE 1: ACCOUNT & SESSION */}
             {activePage === "account" && (
@@ -388,12 +398,16 @@ export function SettingsSecurityPanel({
                     </div>
                   </div>
 
-                  <div className="mt-5 flex flex-col-reverse gap-2.5 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-end">
+                  <div
+                    className={`mt-5 grid w-full gap-2.5 border-t border-white/10 pt-4 ${
+                      authMode === "supabase" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"
+                    }`}
+                  >
                     {authMode === "supabase" && (
                       <Button
                         variant="cmsPill"
                         size="md"
-                        className="w-full sm:w-auto"
+                        fullWidth
                         onClick={() => onLockSession("global")}
                       >
                         <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" />
@@ -403,7 +417,7 @@ export function SettingsSecurityPanel({
                     <Button
                       variant="dangerPill"
                       size="md"
-                      className="w-full sm:w-auto"
+                      fullWidth
                       onClick={() => onLockSession("local")}
                     >
                       <Lock className="h-4 w-4 shrink-0" />
@@ -465,16 +479,16 @@ export function SettingsSecurityPanel({
                         </FormField>
                       </div>
 
-                      <div className="flex justify-end border-t border-white/10 pt-4">
+                      <div className="border-t border-white/10 pt-4">
                         <Button
                           type="submit"
                           variant="cmsPrimary"
                           size="md"
-                          className="w-full sm:w-auto"
-                          disabled={isUpdatingPasscode}
+                          fullWidth
+                          loading={isUpdatingPasscode}
                         >
-                          <Sparkles className="h-4 w-4 shrink-0" />
-                          <span>{isUpdatingPasscode ? "Updating…" : "Rotate Passcode"}</span>
+                          {!isUpdatingPasscode && <Sparkles className="h-4 w-4 shrink-0" />}
+                          <span>{isUpdatingPasscode ? "Updating" : "Rotate Passcode"}</span>
                         </Button>
                       </div>
                     </form>

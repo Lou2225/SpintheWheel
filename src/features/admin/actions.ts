@@ -374,6 +374,7 @@ export async function saveAdminPrizePoolAction(
       amountPhp: Math.round(Number(item.amountPhp) || 0),
       weight: Number(item.weight) || 0,
       stockRemaining: item.stockRemaining,
+      wheelSlots: Math.round(Number(item.wheelSlots ?? 1)),
       color: item.color,
       isActive: item.isActive,
     });

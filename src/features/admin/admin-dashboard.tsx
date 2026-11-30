@@ -583,14 +583,14 @@ export function AdminDashboard() {
                     variant="cmsPrimary"
                     size="lg"
                     fullWidth
-                    disabled={isVerifying}
+                    loading={isVerifying}
                   >
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                    {!isVerifying && <ShieldCheck className="h-4 w-4 shrink-0" />}
                     <span>
                       {isVerifying
                         ? otpSent
-                          ? "Verifying Code…"
-                          : "Sending Email…"
+                          ? "Verifying Code"
+                          : "Sending Email"
                         : otpSent
                           ? "Verify Code & Enter Studio"
                           : "Send Sign-In Code"}
@@ -604,10 +604,10 @@ export function AdminDashboard() {
                         variant="cmsPill"
                         size="sm"
                         fullWidth
-                        disabled={isResending}
+                        loading={isResending}
                         onClick={handleResendOtp}
                       >
-                        {isResending ? "Resending…" : "Resend Email"}
+                        {isResending ? "Resending" : "Resend Email"}
                       </Button>
                       <Button
                         type="button"
@@ -669,10 +669,10 @@ export function AdminDashboard() {
                   variant="cmsPrimary"
                   size="lg"
                   fullWidth
-                  disabled={isVerifying}
+                  loading={isVerifying}
                 >
-                  <ShieldCheck className="h-4 w-4 shrink-0" />
-                  <span>{isVerifying ? "Verifying…" : "Enter Admin Studio"}</span>
+                  {!isVerifying && <ShieldCheck className="h-4 w-4 shrink-0" />}
+                  <span>{isVerifying ? "Verifying" : "Enter Admin Studio"}</span>
                 </Button>
               </form>
             </>

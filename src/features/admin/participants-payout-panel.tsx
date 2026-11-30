@@ -483,9 +483,15 @@ export function ParticipantsPayoutPanel({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                    <Button variant="cmsPill" size="sm" onClick={() => openEditModal(part)}>
-                      <Edit3 className="h-3.5 w-3.5 text-[#fbcfe8]" />
+                  <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end">
+                    <Button
+                      variant="cmsPill"
+                      size="sm"
+                      fullWidth
+                      className="sm:w-auto"
+                      onClick={() => openEditModal(part)}
+                    >
+                      <Edit3 className="h-3.5 w-3.5 shrink-0 text-[#fbcfe8]" />
                       <span>Edit</span>
                     </Button>
 
@@ -493,9 +499,11 @@ export function ParticipantsPayoutPanel({
                       <Button
                         variant="cmsPrimary"
                         size="sm"
+                        fullWidth
+                        className="sm:w-auto"
                         onClick={() => requestPayoutStatusChange(part, "sent")}
                       >
-                        <Send className="h-3.5 w-3.5" />
+                        <Send className="h-3.5 w-3.5 shrink-0" />
                         <span>{rType === "item" ? "Mark Claimed" : "Mark Sent"}</span>
                       </Button>
                     )}
@@ -504,9 +512,11 @@ export function ParticipantsPayoutPanel({
                       <Button
                         variant="cmsPill"
                         size="sm"
+                        fullWidth
+                        className="sm:w-auto"
                         onClick={() => requestPayoutStatusChange(part, "pending")}
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                         <span>Undo</span>
                       </Button>
                     )}
@@ -515,9 +525,11 @@ export function ParticipantsPayoutPanel({
                       <Button
                         variant="dangerPill"
                         size="sm"
+                        fullWidth
+                        className="col-span-2 sm:col-span-1 sm:w-auto"
                         onClick={() => requestPayoutStatusChange(part, "void")}
                       >
-                        <Ban className="h-3.5 w-3.5" />
+                        <Ban className="h-3.5 w-3.5 shrink-0" />
                         <span>Void</span>
                       </Button>
                     )}
@@ -550,11 +562,11 @@ export function ParticipantsPayoutPanel({
               variant="cmsPrimary"
               size="md"
               fullWidth
-              disabled={isSavingEdit}
+              loading={isSavingEdit}
               onClick={requestSaveEditConfirm}
             >
-              <Check className="h-4 w-4" />
-              <span>{isSavingEdit ? "Saving…" : "Save Changes"}</span>
+              {!isSavingEdit && <Check className="h-4 w-4 shrink-0" />}
+              <span>{isSavingEdit ? "Saving" : "Save Changes"}</span>
             </Button>
           </div>
         }

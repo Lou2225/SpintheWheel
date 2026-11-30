@@ -4,7 +4,12 @@ import { DEFAULT_EVENT_PRIZES } from "@/features/spin/server-store";
 import { useStageDirector } from "@/features/spin/stage-director-context";
 import { playPegTick, playSpinWindup, playWinStinger } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
-import { computeDeterministicLanding, resolveSegmentFromRotationDeg } from "@/lib/spin-math";
+import {
+  computeDeterministicLanding,
+  expandPrizesToWheelSlots,
+  resolveSegmentFromRotationDeg,
+  resolveVisualSlotIndexForPrize,
+} from "@/lib/spin-math";
 import type { ThemePreset } from "@/themes";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
@@ -243,7 +248,8 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
   const gemMeshRefs = useRef<(Mesh | null)[]>([]);
 
   const prizes = activePrizes.length >= 2 ? activePrizes : DEFAULT_EVENT_PRIZES;
-  const segmentCount = prizes.length;
+  const visualSlots = useMemo(() => expandPrizesToWheelSlots(prizes), [prizes]);
+  const segmentCount = visualSlots.length;
   const segmentArcRad = (Math.PI * 2) / segmentCount;
 
   const mouseTargetRef = useRef({ x: 0, y: 0 });
@@ -295,7 +301,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
   });
 
   const segmentTextures = useMemo<(CanvasTexture | null)[]>(() => {
-    return prizes.map((prize) => {
+    return visualSlots.map(({ prize }) => {
       const rType = prize.rewardType ?? "cash";
       const amountText =
         rType === "try_again"
@@ -318,7 +324,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         accentColor: prize.color,
       });
     });
-  }, [prizes]);
+  }, [visualSlots]);
 
   useEffect(() => {
     return () => {
@@ -330,8 +336,13 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
 
   useEffect(() => {
     if (mode === "spinning" && spinTarget) {
+      const targetVisualIndex = resolveVisualSlotIndexForPrize(
+        visualSlots,
+        spinTarget.segmentIndex,
+        spinTarget.landingJitter,
+      );
       const landing = computeDeterministicLanding({
-        segmentIndex: spinTarget.segmentIndex,
+        segmentIndex: targetVisualIndex,
         segmentCount,
         landingJitter: spinTarget.landingJitter,
         fullTurns: 7,
@@ -352,13 +363,18 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         targetRotationDeg: landing.finalRotationDeg,
         lastTickSegment: resolveSegmentFromRotationDeg(currentDeg, segmentCount),
         flapperKick: 0,
-        winningSegmentIndex: spinTarget.segmentIndex,
+        winningSegmentIndex: targetVisualIndex,
         shockwaveProgress: 0,
       };
     } else if (mode === "landed" && spinTarget && !spinStateRef.current.active) {
-      // Restored from hard refresh on the Reveal screen: snap wheel directly to the winning segment!
+      // Restored from hard refresh on the Reveal screen: snap wheel directly to the winning visual slot!
+      const targetVisualIndex = resolveVisualSlotIndexForPrize(
+        visualSlots,
+        spinTarget.segmentIndex,
+        spinTarget.landingJitter,
+      );
       const landing = computeDeterministicLanding({
-        segmentIndex: spinTarget.segmentIndex,
+        segmentIndex: targetVisualIndex,
         segmentCount,
         landingJitter: spinTarget.landingJitter,
         fullTurns: 4,
@@ -366,13 +382,13 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       if (wheelRotorRef.current) {
         wheelRotorRef.current.rotation.z = landing.finalRotationRad;
       }
-      spinStateRef.current.winningSegmentIndex = spinTarget.segmentIndex;
+      spinStateRef.current.winningSegmentIndex = targetVisualIndex;
       spinStateRef.current.shockwaveProgress = 1;
     } else if (mode === "ready" || mode === "backdrop") {
       spinStateRef.current.winningSegmentIndex = null;
       spinStateRef.current.shockwaveProgress = 0;
     }
-  }, [mode, spinTarget, segmentCount, animate]);
+  }, [mode, spinTarget, segmentCount, visualSlots, animate]);
 
   useFrame((state, delta) => {
     const elapsed = state.clock.elapsedTime;
@@ -753,14 +769,15 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
           ))}
 
           {/* Solid 3D Prize Wedges, Divider Blades, Boundary Pegs, and 3D Radial Prize Labels */}
-          {prizes.map((prize, index) => {
+          {visualSlots.map((slot, index) => {
+            const { prize } = slot;
             const startClockAngle = index * segmentArcRad;
             const centerClockAngle = startClockAngle + segmentArcRad / 2;
             const labelTex = segmentTextures[index];
             const wedgeGroupRotZ = -startClockAngle;
 
             return (
-              <group key={prize.id}>
+              <group key={slot.slotKey}>
                 <group rotation={[0, 0, wedgeGroupRotZ]}>
                   <mesh position={[0, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
                     <cylinderGeometry

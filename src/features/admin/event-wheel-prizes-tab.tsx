@@ -28,7 +28,7 @@ import type {
 import { useStageDirector } from "@/features/spin/stage-director-context";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
-import { normalizePrizePercentages } from "@/lib/spin-math";
+import { clampWheelSlots, normalizePrizePercentages } from "@/lib/spin-math";
 import {
   adminPrizeWedgeSchema,
   sanitizeIntegerInput,
@@ -44,8 +44,23 @@ interface EventWheelPrizesTabProps {
 }
 
 type MobileSubView = "prizes" | "preview";
-type WedgeFieldErrorKey = "tierName" | "label" | "amountPhp" | "weight" | "stockRemaining";
+type WedgeFieldErrorKey =
+  | "tierName"
+  | "label"
+  | "amountPhp"
+  | "weight"
+  | "stockRemaining"
+  | "wheelSlots";
 type WedgeErrorMap = Record<string, Partial<Record<WedgeFieldErrorKey, string>>>;
+
+const WHEEL_SLOTS_OPTIONS: readonly DropdownOption<string>[] = [
+  { value: "1", label: "1× slot", description: "Appears once on the wheel" },
+  { value: "2", label: "2× opposite", description: "2 copies on opposite sides (180°)" },
+  { value: "3", label: "3× spaced", description: "3 copies spaced evenly (120°)" },
+  { value: "4", label: "4× spaced", description: "4 copies spaced evenly (90°)" },
+  { value: "5", label: "5× spaced", description: "5 copies distributed evenly" },
+  { value: "6", label: "6× spaced", description: "6 copies distributed evenly" },
+];
 
 const REWARD_TYPE_OPTIONS: readonly DropdownOption<PrizeRewardType>[] = [
   {
@@ -86,7 +101,11 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
 
   const [mobileView, setMobileView] = useState<MobileSubView>("prizes");
   const [draftPrizes, setDraftPrizes] = useState<PrizeTierItem[]>(
-    prizes.map((p) => ({ ...p, rewardType: p.rewardType ?? "cash" })),
+    prizes.map((p) => ({
+      ...p,
+      rewardType: p.rewardType ?? "cash",
+      wheelSlots: clampWheelSlots(p.wheelSlots ?? 1),
+    })),
   );
   const [weightTextDrafts, setWeightTextDrafts] = useState<Record<string, string>>({});
   const [wedgeErrors, setWedgeErrors] = useState<WedgeErrorMap>({});
@@ -99,10 +118,14 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
   const normalizedInitialPrizes = prizes.map((p) => ({
     ...p,
     rewardType: p.rewardType ?? "cash",
+    wheelSlots: clampWheelSlots(p.wheelSlots ?? 1),
   }));
   const hasPrizeChanges = JSON.stringify(draftPrizes) !== JSON.stringify(normalizedInitialPrizes);
 
   const activeDraftPrizes = draftPrizes.filter((p) => p.isActive && p.weight > 0);
+  const totalVisualWedges = draftPrizes
+    .filter((p) => p.isActive)
+    .reduce((sum, p) => sum + clampWheelSlots(p.wheelSlots ?? 1), 0);
   const rawTotalChance = activeDraftPrizes.reduce((sum, p) => sum + p.weight, 0);
   const totalChanceDisplay = Math.round(rawTotalChance * 10) / 10;
   const isBalanced100 = activeDraftPrizes.length > 0 && Math.abs(rawTotalChance - 100) < 0.05;
@@ -207,6 +230,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
         weight: 0,
         stockTotal: null,
         stockRemaining: null,
+        wheelSlots: 1,
         color: nextColor,
         isActive: true,
       },
@@ -258,7 +282,13 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
   }, [confirmRemoveIdx, toast]);
 
   const executeDiscardPrizes = useCallback(() => {
-    setDraftPrizes(prizes.map((p) => ({ ...p, rewardType: p.rewardType ?? "cash" })));
+    setDraftPrizes(
+      prizes.map((p) => ({
+        ...p,
+        rewardType: p.rewardType ?? "cash",
+        wheelSlots: clampWheelSlots(p.wheelSlots ?? 1),
+      })),
+    );
     setWeightTextDrafts({});
     setWedgeErrors({});
     setConfirmAction(null);
@@ -288,6 +318,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
         amountPhp: p.amountPhp,
         weight: p.weight,
         stockRemaining: p.stockRemaining,
+        wheelSlots: clampWheelSlots(p.wheelSlots ?? 1),
         color: p.color,
         isActive: p.isActive,
       });
@@ -385,7 +416,9 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
         <div className="flex flex-col gap-2 @3xl:flex-row @3xl:items-center @3xl:justify-between">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <StatusBadge variant="gold" size="sm" dot className="sm:h-8 sm:px-3 sm:text-[11px]">
-              {activeDraftPrizes.length} Active
+              {totalVisualWedges > activeDraftPrizes.length
+                ? `${activeDraftPrizes.length} Active · ${totalVisualWedges} Slots`
+                : `${activeDraftPrizes.length} Active`}
             </StatusBadge>
             <StatusBadge
               variant={isBalanced100 ? "success" : "warning"}
@@ -454,12 +487,14 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
       </SculptedCard>
 
       {/* Mobile/Tablet Portrait View Switcher (< @4xl) */}
-      <div className="flex shrink-0 items-center justify-between @4xl:hidden">
+      <div className="flex w-full shrink-0 items-center @4xl:hidden">
         <SegmentedTabs
           items={mobileTabs}
           activeId={mobileView}
           onChange={setMobileView}
           ariaLabel="Wheel editor and preview switcher"
+          fullWidth
+          className="w-full"
         />
       </div>
 
@@ -476,14 +511,19 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
               iconVariant="gold"
               title="3D Wheel Prize Pool"
               subtitle="Wedges, odds, colors & stock"
-              tooltip="Each active item renders on the 3D wheel. Win Chance % sets its probability; Stock limits how many times it can be won."
+              tooltip="Each active item renders on the 3D wheel. Win Chance % sets its probability; Wheel Qty places copies on opposite sides sharing one stock."
               action={
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
                   {hasPrizeChanges && (
-                    <Tooltip content="Discard unsaved prize pool edits">
+                    <Tooltip
+                      content="Discard unsaved prize pool edits"
+                      className="w-full sm:w-auto"
+                    >
                       <Button
                         variant="dangerPill"
                         size="sm"
+                        fullWidth
+                        className="sm:w-auto"
                         disabled={isSaving}
                         onClick={() => setConfirmAction("discard-prizes")}
                       >
@@ -498,9 +538,16 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                     ariaLabel="Add wheel wedge by reward type"
                     items={addWedgeMenuItems}
                     menuWidthClass="w-56"
+                    className="w-full sm:w-auto"
                     trigger={() => (
-                      <span className={buttonVariants({ variant: "cmsPill", size: "sm" })}>
-                        <Plus className="h-3.5 w-3.5 text-[#fbcfe8]" />
+                      <span
+                        className={buttonVariants({
+                          variant: "cmsPill",
+                          size: "sm",
+                          fullWidth: true,
+                        })}
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0 text-[#fbcfe8]" />
                         <span>Add Wedge</span>
                       </span>
                     )}
@@ -509,11 +556,14 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                   <Button
                     variant="cmsPrimary"
                     size="sm"
+                    fullWidth
+                    loading={isSaving}
+                    className={hasPrizeChanges ? "col-span-2 sm:col-span-1 sm:w-auto" : "sm:w-auto"}
                     disabled={isSaving}
                     onClick={handleRequestSyncWheel}
                   >
-                    <Save className="h-3.5 w-3.5 shrink-0" />
-                    <span>Sync Wheel</span>
+                    {!isSaving && <Save className="h-3.5 w-3.5 shrink-0" />}
+                    <span>{isSaving ? "Syncing" : "Sync Wheel"}</span>
                   </Button>
                 </div>
               }
@@ -581,6 +631,12 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                           >
                             {effectivePct}%
                           </StatusBadge>
+
+                          {clampWheelSlots(prize.wheelSlots ?? 1) > 1 && (
+                            <StatusBadge variant="info" size="control" className="px-2">
+                              {clampWheelSlots(prize.wheelSlots ?? 1)}×
+                            </StatusBadge>
+                          )}
                         </div>
 
                         <Button
@@ -645,13 +701,16 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                             }
                           />
 
-                          <Tooltip content="Remove wedge" side="left">
+                          <Tooltip
+                            content="Remove wedge"
+                            side="left"
+                            className="hidden shrink-0 sm:inline-flex"
+                          >
                             <Button
                               variant="dangerPill"
                               size="icon"
                               onClick={() => handleRemovePrizeSegment(idx)}
                               aria-label="Remove prize segment"
-                              className="hidden shrink-0 sm:inline-flex"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -661,7 +720,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                     </div>
 
                     <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-white/10 pt-2.5 sm:grid-cols-12">
-                      <div className="sm:col-span-4">
+                      <div className="sm:col-span-5">
                         <FormField
                           label="Reward Type"
                           tooltip="Choose Cash (₱), Object/Gift Item, Free Re-Spin (Try Again), or Better Luck Next Time."
@@ -676,7 +735,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                         </FormField>
                       </div>
 
-                      <div className="sm:col-span-3">
+                      <div className="grid grid-cols-2 gap-2.5 sm:col-span-7">
                         <FormField
                           label={
                             rewardType === "cash"
@@ -722,12 +781,32 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                             />
                           )}
                         </FormField>
+
+                        <FormField
+                          label="Wheel Qty"
+                          tooltip="Copies of this prize displayed on opposite/spaced sides of the wheel without duplicating stock or odds."
+                          error={rowErrors?.wheelSlots ?? null}
+                        >
+                          <DropdownSelect
+                            size="sm"
+                            value={String(clampWheelSlots(prize.wheelSlots ?? 1))}
+                            options={WHEEL_SLOTS_OPTIONS}
+                            onChange={(val) =>
+                              handlePrizeFieldChange(
+                                idx,
+                                { wheelSlots: clampWheelSlots(val) },
+                                "wheelSlots",
+                              )
+                            }
+                            ariaLabel="Wheel copies quantity"
+                          />
+                        </FormField>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2.5 sm:col-span-5">
+                      <div className="grid grid-cols-2 gap-2.5 sm:col-span-12">
                         <FormField
                           label="Win Chance"
-                          tooltip="Percentage chance of landing on this wedge. Use Balance 100% to normalize."
+                          tooltip="Total win probability for this prize across all its wheel copies. Use Balance 100% to normalize."
                           error={rowErrors?.weight ?? null}
                         >
                           <Input
@@ -775,7 +854,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
 
                         <FormField
                           label="Stock Limit"
-                          tooltip="Max winners for this wedge. Leave blank for unlimited (∞)."
+                          tooltip="Max total winners for this prize. Leave blank for unlimited stock."
                           error={rowErrors?.stockRemaining ?? null}
                         >
                           <Input
@@ -784,7 +863,7 @@ export function EventWheelPrizesTab({ event, prizes, onUpdated }: EventWheelPriz
                             inputMode="numeric"
                             maxLength={6}
                             hasError={Boolean(rowErrors?.stockRemaining)}
-                            placeholder="∞"
+                            placeholder="Unlimited"
                             value={prize.stockRemaining ?? ""}
                             aria-label="Remaining stock limit"
                             onChange={(e) => {

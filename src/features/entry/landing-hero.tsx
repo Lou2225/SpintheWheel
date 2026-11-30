@@ -2,6 +2,7 @@
 
 import { CountUpCurrency } from "@/components/motion/count-up-currency";
 import { Slide3DPanel } from "@/components/motion/slide-3d-panel";
+import { BouncingDots } from "@/components/ui/bouncing-dots";
 import { Button } from "@/components/ui/button";
 import { FieldValidationMessage } from "@/components/ui/field-validation-message";
 import { Modal } from "@/components/ui/modal";
@@ -881,10 +882,10 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
             >
               <div className="rounded-full border border-white/20 bg-black/50 px-5 py-2.5 shadow-2xl backdrop-blur-xl">
                 <div className="flex items-center gap-2.5">
-                  <Sparkles className="h-4 w-4 animate-spin text-[var(--color-accent-gold)]" />
                   <span className="text-xs font-semibold text-white">
-                    Verifying invite {inviteCode}…
+                    Verifying invite {inviteCode}
                   </span>
+                  <BouncingDots size="sm" className="text-[var(--color-accent-gold)]" />
                 </div>
               </div>
             </motion.div>
@@ -964,13 +965,13 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
             >
               <div className="rounded-full border border-[var(--color-accent-gold)]/60 bg-black/50 px-5 py-2.5 shadow-2xl backdrop-blur-xl sm:px-6 sm:py-3">
                 <div className="flex items-center gap-3">
-                  <Sparkles className="h-5 w-5 animate-spin text-[var(--color-accent-gold)]" />
+                  <BouncingDots size="md" className="text-[var(--color-accent-gold)]" />
                   <div className="text-left">
                     <p className="text-[11px] font-bold tracking-widest text-[var(--color-accent-gold)] uppercase">
                       Preparing 3D Roulette Stage
                     </p>
                     <p className="text-xs font-semibold text-white sm:text-sm">
-                      Locking verified entry for {displayName}…
+                      Locking verified entry for {displayName}
                     </p>
                   </div>
                 </div>
@@ -1002,11 +1003,13 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                 {/* Ergonomic Mobile & Desktop Bottom Dock */}
                 {step === "stage" ? (
                   <div className="mx-auto w-full max-w-md rounded-2xl border border-white/20 bg-[var(--color-surface-glass)] p-3.5 text-center shadow-2xl backdrop-blur-xl sm:rounded-3xl sm:p-4">
-                    <div className="mb-2.5 flex items-center justify-between gap-2 text-xs text-white/85">
+                    <div className="mb-2.5 grid grid-cols-2 gap-2 text-xs text-white/85 lg:flex lg:items-center lg:justify-between">
                       <Button
                         variant="pill"
                         size="sm"
-                        disabled={mode === "spinning"}
+                        fullWidth
+                        className="lg:w-auto"
+                        disabled={isSubmitting || mode === "spinning"}
                         onClick={handleBackToRegistration}
                       >
                         <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-gold)]" />
@@ -1017,6 +1020,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                       <Button
                         variant="accentPill"
                         size="sm"
+                        fullWidth
                         onClick={handleOpenWall}
                         className="lg:hidden"
                       >
@@ -1039,29 +1043,36 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                       variant="primary"
                       size="lg"
                       fullWidth
+                      loading={isSubmitting || mode === "spinning"}
                       disabled={isOffline || isSubmitting || mode === "spinning"}
                       onClick={handleSpinWheel}
                     >
                       {isOffline
                         ? messages.common.waitingForSignal
-                        : mode === "spinning"
-                          ? messages.spin.spinning
+                        : isSubmitting || mode === "spinning"
+                          ? messages.spin.spinning.replace(/\.+$/, "")
                           : messages.spin.readyToSpin}
                     </Button>
                   </div>
                 ) : (
                   spinResult && (
                     <div className="mx-auto w-full max-w-md rounded-2xl border border-[var(--color-accent-gold)]/55 bg-[var(--color-surface-glass)] p-3 text-center shadow-2xl backdrop-blur-xl sm:rounded-3xl sm:p-4">
-                      <div className="mb-2.5 flex items-center justify-between gap-2 text-xs text-white/85">
+                      <div className="mb-2.5 grid grid-cols-2 gap-2 text-xs text-white/85 lg:flex lg:items-center lg:justify-between">
                         {isLockedOneTimeSpin ? (
-                          <Button variant="pill" size="sm" asChild>
+                          <Button variant="pill" size="sm" fullWidth className="lg:w-auto" asChild>
                             <Link href="/">
                               <Compass className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-gold)]" />
                               <span className="truncate">{messages.invite.openPreviewCta}</span>
                             </Link>
                           </Button>
                         ) : (
-                          <Button variant="pill" size="sm" onClick={handleBackToRegistration}>
+                          <Button
+                            variant="pill"
+                            size="sm"
+                            fullWidth
+                            className="lg:w-auto"
+                            onClick={handleBackToRegistration}
+                          >
                             <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-gold)]" />
                             <span className="truncate">{messages.common.backToRegistration}</span>
                           </Button>
@@ -1070,6 +1081,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
                         <Button
                           variant="accentPill"
                           size="sm"
+                          fullWidth
                           onClick={handleOpenWall}
                           className="lg:hidden"
                         >

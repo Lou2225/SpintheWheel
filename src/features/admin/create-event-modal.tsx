@@ -163,8 +163,8 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
       subtitle="Each event has its own budget cap, prize wheel segments, invite links, and winners history."
       size="lg"
       footer={
-        <>
-          <Button variant="cmsPill" size="sm" onClick={onClose} disabled={isCreating}>
+        <div className="grid w-full grid-cols-2 gap-2.5">
+          <Button variant="cmsPill" size="sm" fullWidth onClick={onClose} disabled={isCreating}>
             Cancel
           </Button>
           <Button
@@ -172,12 +172,13 @@ export function CreateEventModal({ open, onClose, onCreated }: CreateEventModalP
             form="create-event-form"
             variant="cmsPrimary"
             size="sm"
-            disabled={isCreating}
+            fullWidth
+            loading={isCreating}
           >
-            <Plus className="h-3.5 w-3.5 shrink-0" />
-            <span>{isCreating ? "Creating…" : "Create Event"}</span>
+            {!isCreating && <Plus className="h-3.5 w-3.5 shrink-0" />}
+            <span>{isCreating ? "Creating" : "Create Event"}</span>
           </Button>
-        </>
+        </div>
       }
     >
       <form id="create-event-form" onSubmit={handleSubmit} noValidate className="space-y-3.5">

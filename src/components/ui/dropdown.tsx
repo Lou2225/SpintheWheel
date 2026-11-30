@@ -255,6 +255,7 @@ export interface DropdownMenuProps {
   ariaLabel?: string;
   header?: ReactNode;
   menuWidthClass?: string;
+  className?: string;
 }
 
 /**
@@ -268,6 +269,7 @@ export function DropdownMenu({
   ariaLabel = "Menu options",
   header,
   menuWidthClass = "w-56",
+  className,
 }: DropdownMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<{
@@ -440,7 +442,7 @@ export function DropdownMenu({
   );
 
   return (
-    <div className="relative inline-block">
+    <div className={`relative inline-block ${className ?? ""}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -451,7 +453,7 @@ export function DropdownMenu({
           playUiTap();
           setIsOpen((prev) => !prev);
         }}
-        className="cursor-pointer focus-visible:outline-none"
+        className="w-full cursor-pointer focus-visible:outline-none"
       >
         {trigger(isOpen)}
       </button>
