@@ -138,18 +138,19 @@ export function AdminDashboard() {
       window.history.replaceState({}, "", "/admin");
     }
 
-    void getAdminAuthStatusAction().then((res) => {
+    void (async () => {
+      const res = await getAdminAuthStatusAction();
       if (res.ok) {
         setAuthMode(res.data.mode);
         setAdminEmailDisplay(res.data.email);
         if (res.data.authenticated) {
           setIsUnlocked(true);
           broadcastAdminAuthEvent("authenticated");
-          void loadSnapshot();
+          await loadSnapshot();
         }
       }
       setIsCheckingAuth(false);
-    });
+    })();
   }, [loadSnapshot]);
 
   // Cross-tab auth synchronization: if you click a Magic Link in Gmail (which opens a new tab),
@@ -364,13 +365,17 @@ export function AdminDashboard() {
     toast({ message: "Admin session locked.", variant: "info" });
   };
 
-  if (isCheckingAuth) {
+  if (isCheckingAuth || (isUnlocked && !snapshot)) {
     return (
       <AdminPreloader
         variant="fullscreen"
         isBlueTheme={isBlueTheme}
-        label="Verifying Admin Session…"
-        sublabel="Checking secure organizer credentials"
+        label={isCheckingAuth ? "Verifying Admin Session…" : "Loading Admin Studio…"}
+        sublabel={
+          isCheckingAuth
+            ? "Checking secure organizer credentials"
+            : "Loading events, prizes, invites & live data"
+        }
       />
     );
   }
@@ -712,14 +717,7 @@ export function AdminDashboard() {
             </div>
           </header>
 
-          {!snapshot ? (
-            <AdminPreloader
-              variant="panel"
-              isBlueTheme={isBlueTheme}
-              label="Syncing Live Workspace…"
-              sublabel="Loading events, prizes, invites & telemetry"
-            />
-          ) : (
+          {snapshot && (
             <div
               className={`w-full ${
                 activeTab === "event-prizes"

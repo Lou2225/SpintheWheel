@@ -316,10 +316,24 @@ export async function createAdminInviteAction(payload: {
     return auth;
   }
 
+  if (payload.customCode?.trim()) {
+    const clean = payload.customCode
+      .trim()
+      .toUpperCase()
+      .replace(/[\s\-]/g, "");
+    if (clean.length < 6 || clean.length > 12 || !/^[A-Z0-9]+$/.test(clean)) {
+      return { ok: false, error: "Custom invite code must be 6–12 letters or numbers." };
+    }
+  }
+
   try {
     const created = await repoCreateAdminInvite(payload, auth.actorId);
     return { ok: true, data: created };
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (/duplicate|unique/i.test(msg)) {
+      return { ok: false, error: "That invite code already exists. Shuffle or pick another code." };
+    }
     return { ok: false, error: "Unable to create invite code. Please try again." };
   }
 }

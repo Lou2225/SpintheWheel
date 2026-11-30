@@ -1,0 +1,234 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { DatePicker, type DatePickerPreset } from "@/components/ui/date-picker";
+import { FormField } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
+import { createAdminInviteAction } from "@/features/admin/actions";
+import type { InviteRecord } from "@/features/spin/server-store";
+import { playUiTap } from "@/lib/audio/sound-effects";
+import {
+  formatInviteCode,
+  generateInviteCode,
+  normalizeInviteCode,
+} from "@/lib/security/invite-code";
+import { KeyRound, Link2, Plus, Shuffle, User } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+
+interface GenerateInviteModalProps {
+  open: boolean;
+  onClose: () => void;
+  getInviteUrl: (code: string) => string;
+  onCreated: (invite: InviteRecord) => Promise<void>;
+}
+
+const EXPIRY_PRESETS: readonly DatePickerPreset[] = [
+  { label: "+24h", offsetDays: 1 },
+  { label: "+7d", offsetDays: 7 },
+  { label: "+30d", offsetDays: 30 },
+  { label: "No expiry", offsetDays: null },
+];
+
+function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getDefaultExpiryDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Configurable modal for generating a one-time invite link & QR pass.
+ * Lets the organizer set recipient name, preview/customize or randomize the invite code,
+ * and pick an expiration date before creating the hashed invite in Postgres.
+ */
+export function GenerateInviteModal({
+  open,
+  onClose,
+  getInviteUrl,
+  onCreated,
+}: GenerateInviteModalProps) {
+  const { toast } = useToast();
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+
+  const [nicknameHint, setNicknameHint] = useState("");
+  const [codeDraft, setCodeDraft] = useState("");
+  const [expiresDate, setExpiresDate] = useState<string>(() => getDefaultExpiryDate());
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+
+  // Initialize a fresh high-entropy preview code whenever the modal opens
+  useEffect(() => {
+    if (open) {
+      setNicknameHint("");
+      setCodeDraft(generateInviteCode(10));
+      setExpiresDate(getDefaultExpiryDate());
+      setCodeError(null);
+    }
+  }, [open]);
+
+  const formattedPreviewCode = useMemo(() => {
+    const clean = normalizeInviteCode(codeDraft);
+    return clean ? formatInviteCode(clean) : "—";
+  }, [codeDraft]);
+
+  const previewUrl = useMemo(
+    () => (formattedPreviewCode === "—" ? "" : getInviteUrl(formattedPreviewCode)),
+    [formattedPreviewCode, getInviteUrl],
+  );
+
+  const handleShuffleCode = () => {
+    playUiTap();
+    setCodeDraft(generateInviteCode(10));
+    setCodeError(null);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizeInviteCode(codeDraft);
+    if (normalized.length < 6 || normalized.length > 12 || !/^[A-Z0-9]+$/.test(normalized)) {
+      setCodeError("Invite code must be 6–12 letters or numbers.");
+      return;
+    }
+
+    setCodeError(null);
+    setIsCreating(true);
+    const expiresAtIso = expiresDate
+      ? new Date(`${expiresDate}T23:59:59+08:00`).toISOString()
+      : null;
+
+    const res = await createAdminInviteAction({
+      nicknameHint: nicknameHint.trim() || "Guest Invitee",
+      expiresAtIso,
+      customCode: formatInviteCode(normalized),
+    });
+    setIsCreating(false);
+
+    if (!res.ok) {
+      setCodeError(res.error);
+      toast({ message: res.error, variant: "error" });
+      return;
+    }
+
+    onClose();
+    await onCreated(res.data);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Generate Invite Link"
+      subtitle="Configure recipient details, code, and expiration before creating this one-time pass."
+      size="md"
+      footer={
+        <>
+          <Button variant="cmsPill" size="sm" onClick={onClose} disabled={isCreating}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="generate-invite-form"
+            variant="cmsPrimary"
+            size="sm"
+            disabled={isCreating}
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span>{isCreating ? "Creating…" : "Create Invite Link"}</span>
+          </Button>
+        </>
+      }
+    >
+      <form id="generate-invite-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+        <FormField
+          htmlFor="modal-invite-recipient"
+          label="Recipient / Nickname"
+          tooltip="Optional — helps you identify who this pass was sent to."
+        >
+          <Input
+            id="modal-invite-recipient"
+            type="text"
+            icon={User}
+            value={nicknameHint}
+            onChange={(e) => setNicknameHint(e.target.value)}
+            placeholder="e.g. Pia Santos (defaults to Guest Invitee)"
+          />
+        </FormField>
+
+        <FormField
+          htmlFor="modal-invite-code"
+          label="Invite Code"
+          error={codeError}
+          errorId="modal-invite-code-err"
+          tooltip="Auto-generated 50-bit code (editable 6–12 alphanumeric chars). Stored SHA-256 hashed."
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              id="modal-invite-code"
+              type="text"
+              icon={KeyRound}
+              value={codeDraft}
+              hasError={Boolean(codeError)}
+              onChange={(e) => {
+                setCodeDraft(e.target.value.toUpperCase());
+                if (codeError) setCodeError(null);
+              }}
+              placeholder="XXXXX-XXXXX"
+              aria-invalid={Boolean(codeError)}
+              aria-describedby={codeError ? "modal-invite-code-err" : undefined}
+              className="font-mono-tech font-bold tracking-wider uppercase"
+            />
+            <Button
+              type="button"
+              variant="cmsPill"
+              size="md"
+              onClick={handleShuffleCode}
+              aria-label="Generate random invite code"
+              className="shrink-0"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-[#fbcfe8]" />
+              <span>Shuffle</span>
+            </Button>
+          </div>
+        </FormField>
+
+        <FormField
+          htmlFor="modal-invite-expiry"
+          label="Expiration Date"
+          tooltip="Enforced server-side on load and during spin (Asia/Manila)."
+        >
+          <DatePicker
+            value={expiresDate}
+            onChange={setExpiresDate}
+            minDate={todayIso}
+            placeholder="No expiry"
+            ariaLabel="Invite expiration date"
+            presets={EXPIRY_PRESETS}
+          />
+        </FormField>
+
+        {/* Live Link Preview */}
+        <div className="rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest text-[#fbcfe8] uppercase">
+            <Link2 className="h-3 w-3" />
+            <span>Link Preview</span>
+          </div>
+          <p className="mt-1 truncate font-mono-tech text-xs text-white/85">
+            {previewUrl || "Enter a valid invite code above"}
+          </p>
+        </div>
+      </form>
+    </Modal>
+  );
+}
