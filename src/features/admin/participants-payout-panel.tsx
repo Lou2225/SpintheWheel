@@ -25,6 +25,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   Edit3,
   Gift,
   Search,
@@ -35,8 +36,17 @@ import { useCallback, useState } from "react";
 
 interface ParticipantsPayoutPanelProps {
   participants: readonly AdminParticipantRecord[];
+  eventTitle?: string;
   globalSearch?: string;
   onUpdated: () => Promise<void>;
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
 }
 
 type SortOption = "newest" | "highest_amount" | "pending_first";
@@ -55,6 +65,7 @@ const SORT_OPTIONS: readonly DropdownOption<SortOption>[] = [
  */
 export function ParticipantsPayoutPanel({
   participants,
+  eventTitle = "event",
   globalSearch = "",
   onUpdated,
 }: ParticipantsPayoutPanelProps) {
@@ -212,6 +223,54 @@ export function ParticipantsPayoutPanel({
     toast("Participant details updated and logged.");
   };
 
+  const handleExportCsv = () => {
+    if (filtered.length === 0) {
+      toast({ message: "No participant records to export.", variant: "info" });
+      return;
+    }
+    const headers = [
+      "Display Name",
+      "GCash Number",
+      "Guardian",
+      "Reward Type",
+      "Tier",
+      "Prize Label",
+      "Amount (PHP)",
+      "Payout Status",
+      "Reference #",
+      "Spun At (UTC)",
+    ];
+    const rows = filtered.map((p) =>
+      [
+        p.displayName,
+        p.gcashNumberFull,
+        p.guardianName,
+        p.rewardType ?? "cash",
+        p.prizeTierName.en,
+        p.prizeLabel.en,
+        (p.rewardType ?? "cash") === "cash" ? p.amountPhp : 0,
+        p.payoutStatus,
+        p.payoutRef,
+        p.spunAtIso,
+      ]
+        .map(escapeCsvCell)
+        .join(","),
+    );
+    const csv = [headers.join(","), ...rows].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const safeSlug = eventTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `payouts-${safeSlug || "event"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${filtered.length} payout records to CSV.`);
+  };
+
   return (
     <div className="space-y-4">
       {/* Top Filter, Search & Sort Control Bar */}
@@ -247,6 +306,16 @@ export function ParticipantsPayoutPanel({
                 ariaLabel="Sort participants"
               />
             </div>
+
+            <Button
+              variant="cmsPill"
+              size="sm"
+              disabled={filtered.length === 0}
+              onClick={handleExportCsv}
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-300" />
+              <span>Export CSV</span>
+            </Button>
           </div>
         </div>
       </SculptedCard>

@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
-import { type DropdownOption, DropdownSelect } from "@/components/ui/dropdown";
 import { FloatingBottomNav } from "@/components/ui/floating-bottom-nav";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -23,10 +22,12 @@ import {
 import { AdminPreloader } from "@/features/admin/admin-preloader";
 import { AnalyticsPanel } from "@/features/admin/analytics-panel";
 import { CreateEventModal } from "@/features/admin/create-event-modal";
-import { EventHistoryModal } from "@/features/admin/event-history-modal";
-import { EventPrizesPanel } from "@/features/admin/event-prizes-panel";
-import { INVITE_SESSION_CODES_KEY, InvitesQrPanel } from "@/features/admin/invites-qr-panel";
-import { ParticipantsPayoutPanel } from "@/features/admin/participants-payout-panel";
+import {
+  EventWorkspacePanel,
+  type EventWorkspaceTab,
+} from "@/features/admin/event-workspace-panel";
+import { EventsDirectoryPanel } from "@/features/admin/events-directory-panel";
+import { INVITE_SESSION_CODES_KEY } from "@/features/admin/invites-qr-panel";
 import { SettingsSecurityPanel } from "@/features/admin/settings-security-panel";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { playUiTap } from "@/lib/audio/sound-effects";
@@ -35,24 +36,21 @@ import type { AdminAuthMode } from "@/lib/security/admin-session";
 import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
 import {
   ArrowLeft,
+  ArrowRight,
   BarChart3,
   CalendarRange,
-  History,
   KeyRound,
   Lock,
   Mail,
   Plus,
-  QrCode,
   Settings,
   ShieldCheck,
-  Sliders,
-  Users,
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
-type AdminTab = "analytics" | "event-prizes" | "invites" | "participants" | "settings";
+type AdminTab = "analytics" | "events" | "settings";
 
 const CMS_THEME_STORAGE_KEY = "stw_cms_flavor_theme";
 const SELECTED_EVENT_STORAGE_KEY = "stw_admin_selected_event_id";
@@ -102,11 +100,12 @@ export function AdminDashboard() {
   const [isVerifying, setIsVerifying] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>("analytics");
+  const [eventsViewMode, setEventsViewMode] = useState<"directory" | "workspace">("directory");
+  const [eventSubTab, setEventSubTab] = useState<EventWorkspaceTab>("wheel");
   const [globalSearch, setGlobalSearch] = useState("");
   const [isBlueTheme, setIsBlueTheme] = useState(false);
   const [isLockConfirmOpen, setIsLockConfirmOpen] = useState(false);
   const [isCreateEventOpen, setIsCreateEventOpen] = useState(false);
-  const [isEventHistoryOpen, setIsEventHistoryOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState<string | undefined>(undefined);
   const selectedEventIdRef = useRef<string | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
@@ -158,9 +157,41 @@ export function AdminDashboard() {
   const handleEventCreated = useCallback(
     async (created: DynamicEventConfig) => {
       await handleSelectEvent(created.id);
+      setActiveTab("events");
+      setEventsViewMode("workspace");
+      setEventSubTab("wheel");
       toast(`Created event "${created.content.title.en}". Ready to configure wedges & invites!`);
     },
     [handleSelectEvent, toast],
+  );
+
+  const openEventWorkspace = useCallback(
+    (eventId?: string, subTab: EventWorkspaceTab = "wheel") => {
+      if (eventId && eventId !== selectedEventIdRef.current) {
+        void handleSelectEvent(eventId);
+      }
+      setActiveTab("events");
+      setEventsViewMode("workspace");
+      setEventSubTab(subTab);
+    },
+    [handleSelectEvent],
+  );
+
+  const handleLegacyTabJump = useCallback(
+    (tab: "analytics" | "event-prizes" | "invites" | "participants" | "settings") => {
+      if (tab === "analytics") {
+        setActiveTab("analytics");
+      } else if (tab === "settings") {
+        setActiveTab("settings");
+      } else if (tab === "event-prizes") {
+        openEventWorkspace(undefined, "wheel");
+      } else if (tab === "invites") {
+        openEventWorkspace(undefined, "invites");
+      } else if (tab === "participants") {
+        openEventWorkspace(undefined, "payouts");
+      }
+    },
+    [openEventWorkspace],
   );
 
   useEffect(() => {
@@ -632,53 +663,41 @@ export function AdminDashboard() {
       label: "Overview",
       shortLabel: "Overview",
       moduleCode: "STUDIO MODULE // 01",
-      description: "Funnel conversion, prize pool telemetry & live participant activity",
+      description: "Active event KPIs, funnel telemetry & live participant activity",
       icon: BarChart3,
     },
     {
-      id: "event-prizes",
-      label: "Wheel Prizes",
-      shortLabel: "Prizes",
+      id: "events",
+      label: "Events",
+      shortLabel: "Events",
       moduleCode: "STUDIO MODULE // 02",
-      description: "Event copy, reward types, win chances & live 3D wheel segments",
-      icon: Sliders,
-      count: snapshot?.prizes.filter((p) => p.isActive).length,
-    },
-    {
-      id: "invites",
-      label: "Invite Links",
-      shortLabel: "Invites",
-      moduleCode: "STUDIO MODULE // 03",
-      description: "High-entropy one-time invite links, expiration windows & printable QR cards",
-      icon: QrCode,
-      count: snapshot?.invites.length,
-    },
-    {
-      id: "participants",
-      label: "Payouts",
-      shortLabel: "Payouts",
-      moduleCode: "STUDIO MODULE // 04",
-      description: "Verified winners, full GCash fulfillment numbers & transfer reference audit",
-      icon: Users,
-      count: snapshot?.participants.length,
+      description:
+        eventsViewMode === "workspace" && snapshot?.event.id
+          ? "Manage this event's wheel wedges, invite links, payouts & configuration"
+          : "Event history, per-event budget caps & workspace launcher",
+      icon: CalendarRange,
+      count: snapshot?.events.length,
     },
     {
       id: "settings",
       label: "System Settings",
       shortLabel: "Settings",
-      moduleCode: "STUDIO MODULE // 05",
-      description: "Account credentials, security guardrails, appearance theme & offline PWA",
+      moduleCode: "STUDIO MODULE // 03",
+      description: "Account credentials, security guardrails, appearance theme & audit log",
       icon: Settings,
     },
   ];
 
   const activeNav = navItems.find((item) => item.id === activeTab) ?? navItems[0];
   const pendingPayoutCount = snapshot?.analytics.payoutCounts.pending ?? 0;
-  const eventStatus = snapshot?.event.status.toUpperCase() ?? "LIVE";
+  const eventStatus = snapshot?.event.status.toUpperCase() ?? "DRAFT";
   const budgetAwarded = snapshot?.analytics.budget.totalAwardedPhp ?? 0;
-  const budgetCap = snapshot?.analytics.budget.budgetCapPhp ?? 10000;
+  const budgetCap = snapshot?.analytics.budget.budgetCapPhp ?? 0;
   const budgetPct =
     budgetCap > 0 ? Math.min(100, Math.round((budgetAwarded / budgetCap) * 100)) : 0;
+  const isViewportLockedCanvas =
+    activeTab === "events" &&
+    (eventsViewMode === "directory" || eventSubTab === "wheel" || eventSubTab === "invites");
 
   return (
     <div
@@ -694,12 +713,12 @@ export function AdminDashboard() {
           if (q.trim() && activeTab === "analytics") {
             const lower = q.toLowerCase();
             if (lower.startsWith("09") || lower.includes("gcash")) {
-              setActiveTab("participants");
+              openEventWorkspace(undefined, "payouts");
             }
           }
         }}
         notificationCount={pendingPayoutCount}
-        onNotificationClick={() => setActiveTab("participants")}
+        onNotificationClick={() => openEventWorkspace(undefined, "payouts")}
         onOpenSettings={() => setActiveTab("settings")}
         organizerName={adminEmailDisplay ?? "LouValdellon"}
         onLockSession={() => setIsLockConfirmOpen(true)}
@@ -711,7 +730,12 @@ export function AdminDashboard() {
         <SculptedSidebar
           items={navItems}
           activeId={activeTab}
-          onSelect={setActiveTab}
+          onSelect={(nextTab) => {
+            setActiveTab(nextTab);
+            if (nextTab === "events" && activeTab === "events") {
+              setEventsViewMode("directory");
+            }
+          }}
           footer={
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
@@ -741,14 +765,10 @@ export function AdminDashboard() {
         <ScrollArea
           maxHeightClass="h-full max-h-full"
           className={`min-h-0 min-w-0 flex-1 px-3.5 pt-4 pb-24 sm:px-7 lg:px-8 lg:pt-4 lg:pb-5 ${
-            activeTab === "event-prizes"
-              ? "lg:flex lg:flex-col lg:overflow-y-hidden"
-              : activeTab === "invites"
-                ? "xl:flex xl:flex-col xl:overflow-y-hidden"
-                : ""
+            isViewportLockedCanvas ? "xl:flex xl:flex-col xl:overflow-y-hidden" : ""
           }`}
         >
-          {/* Module Header + Multi-Event Switcher */}
+          {/* Module Header */}
           <header className="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-3 sm:mb-3.5">
             <div>
               <div className="flex items-center gap-2">
@@ -756,70 +776,46 @@ export function AdminDashboard() {
                 <span className="font-mono-tech text-[10px] font-bold tracking-[0.16em] text-[#fbcfe8] uppercase sm:text-[11px]">
                   {activeNav?.moduleCode ?? "STUDIO MODULE // 01"}
                 </span>
-                <StatusBadge variant={eventStatus === "LIVE" ? "success" : "warning"} dot>
-                  {eventStatus}
-                </StatusBadge>
+                {snapshot?.event.id && (
+                  <StatusBadge variant={eventStatus === "LIVE" ? "success" : "warning"} dot>
+                    {eventStatus}
+                  </StatusBadge>
+                )}
               </div>
 
               <h1 className="font-heading-galada mt-1 text-2xl text-white sm:mt-1.5 sm:text-3xl">
-                {activeNav?.label ?? "Overview"}
+                {activeTab === "events" && eventsViewMode === "workspace" && snapshot?.event.id
+                  ? snapshot.event.content.title.en || "Event Workspace"
+                  : (activeNav?.label ?? "Overview")}
               </h1>
 
               <p className="mt-0.5 text-xs text-white/75">{activeNav?.description}</p>
             </div>
 
-            {snapshot && (
+            {activeTab === "analytics" && snapshot && (
               <div className="flex flex-wrap items-center gap-2">
-                {snapshot.events.length > 0 && (
-                  <div className="w-52 sm:w-60">
-                    <DropdownSelect
-                      size="sm"
-                      icon={CalendarRange}
-                      ariaLabel="Select active event"
-                      value={selectedEventId ?? snapshot.event.id}
-                      onChange={(nextId) => void handleSelectEvent(nextId)}
-                      options={snapshot.events.map(
-                        (ev): DropdownOption<string> => ({
-                          value: ev.id,
-                          label: ev.titleEn || "Untitled Event",
-                          description: `${ev.status.toUpperCase()} · Cap ${formatPesos(ev.budgetCapPhp)} · ${ev.invitesCount} invites`,
-                          badgeColor:
-                            ev.status === "live"
-                              ? "#10B981"
-                              : ev.status === "ended"
-                                ? "#F43F5E"
-                                : ev.status === "paused"
-                                  ? "#F59E0B"
-                                  : "#38BDF8",
-                        }),
-                      )}
-                    />
-                  </div>
+                {snapshot.event.id ? (
+                  <Button
+                    variant="cmsPrimary"
+                    size="sm"
+                    onClick={() => openEventWorkspace(snapshot.event.id, "wheel")}
+                  >
+                    <span>Manage Active Event</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="cmsPrimary"
+                    size="sm"
+                    onClick={() => {
+                      playUiTap();
+                      setIsCreateEventOpen(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Create First Event</span>
+                  </Button>
                 )}
-
-                <Button
-                  variant="cmsPill"
-                  size="sm"
-                  onClick={() => {
-                    playUiTap();
-                    setIsEventHistoryOpen(true);
-                  }}
-                >
-                  <History className="h-3.5 w-3.5 text-sky-300" />
-                  <span>History ({snapshot.events.length})</span>
-                </Button>
-
-                <Button
-                  variant="cmsPrimary"
-                  size="sm"
-                  onClick={() => {
-                    playUiTap();
-                    setIsCreateEventOpen(true);
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>New Event</span>
-                </Button>
               </div>
             )}
           </header>
@@ -827,11 +823,7 @@ export function AdminDashboard() {
           {snapshot && (
             <div
               className={`w-full ${
-                activeTab === "event-prizes"
-                  ? "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"
-                  : activeTab === "invites"
-                    ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
-                    : ""
+                isViewportLockedCanvas ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col" : ""
               }`}
             >
               {activeTab === "analytics" && (
@@ -840,37 +832,40 @@ export function AdminDashboard() {
                   invites={snapshot.invites}
                   participants={snapshot.participants}
                   auditLogs={snapshot.auditLogs}
-                  onNavigateTab={setActiveTab}
+                  onNavigateTab={handleLegacyTabJump}
                 />
               )}
 
-              {activeTab === "event-prizes" && (
-                <EventPrizesPanel
-                  key={snapshot.event.id || "blank-event"}
-                  event={snapshot.event}
-                  prizes={snapshot.prizes}
-                  onUpdated={() => loadSnapshot()}
-                />
-              )}
-
-              {activeTab === "invites" && (
-                <InvitesQrPanel
-                  key={snapshot.event.id || "blank-invites"}
-                  invites={snapshot.invites}
-                  eventId={snapshot.event.id}
-                  eventTitle={snapshot.event.content.title.en || "Spin the Wheel"}
-                  globalSearch={globalSearch}
-                  onUpdated={() => loadSnapshot()}
-                />
-              )}
-
-              {activeTab === "participants" && (
-                <ParticipantsPayoutPanel
-                  participants={snapshot.participants}
-                  globalSearch={globalSearch}
-                  onUpdated={() => loadSnapshot()}
-                />
-              )}
+              {activeTab === "events" &&
+                (eventsViewMode === "workspace" && snapshot.event.id ? (
+                  <EventWorkspacePanel
+                    snapshot={snapshot}
+                    activeSubTab={eventSubTab}
+                    globalSearch={globalSearch}
+                    onChangeSubTab={setEventSubTab}
+                    onBackToDirectory={() => {
+                      playUiTap();
+                      setEventsViewMode("directory");
+                    }}
+                    onSwitchEvent={(id) => void handleSelectEvent(id)}
+                    onCreateNewEvent={() => {
+                      playUiTap();
+                      setIsCreateEventOpen(true);
+                    }}
+                    onUpdated={() => loadSnapshot()}
+                  />
+                ) : (
+                  <EventsDirectoryPanel
+                    events={snapshot.events}
+                    activeEventId={selectedEventId ?? snapshot.event.id}
+                    globalSearch={globalSearch}
+                    onOpenEvent={(eventId) => openEventWorkspace(eventId, "wheel")}
+                    onCreateNew={() => {
+                      playUiTap();
+                      setIsCreateEventOpen(true);
+                    }}
+                  />
+                ))}
 
               {activeTab === "settings" && (
                 <SettingsSecurityPanel
@@ -892,20 +887,11 @@ export function AdminDashboard() {
       {/* 3. MOBILE & TABLET FLOATING BOTTOM NAVIGATION (< lg) */}
       <FloatingBottomNav items={navItems} activeId={activeTab} onSelect={setActiveTab} />
 
-      {/* CREATE EVENT & EVENT HISTORY MODALS */}
+      {/* CREATE EVENT MODAL */}
       <CreateEventModal
         open={isCreateEventOpen}
         onClose={() => setIsCreateEventOpen(false)}
         onCreated={handleEventCreated}
-      />
-
-      <EventHistoryModal
-        open={isEventHistoryOpen}
-        onClose={() => setIsEventHistoryOpen(false)}
-        events={snapshot?.events ?? []}
-        activeEventId={snapshot?.event.id ?? ""}
-        onSelectEvent={(id) => void handleSelectEvent(id)}
-        onCreateNew={() => setIsCreateEventOpen(true)}
       />
 
       {/* SESSION LOCK CONFIRMATION MODAL */}

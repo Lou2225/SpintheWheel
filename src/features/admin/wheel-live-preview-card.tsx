@@ -1,17 +1,15 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
+import { SculptedCard, SculptedCardHeader } from "@/components/ui/sculpted-card";
 import type { PrizeTierItem } from "@/features/spin/server-store";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
 import { useReducedMotion } from "@/lib/perf/quality-tier";
-import { Play, RotateCcw, Sparkles } from "lucide-react";
+import { Disc, Play, RotateCcw, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 
-interface WheelLivePreviewModalProps {
-  open: boolean;
-  onClose: () => void;
+interface WheelLivePreviewCardProps {
   eventTitle: string;
   prizes: readonly PrizeTierItem[];
 }
@@ -44,7 +42,7 @@ function resolveWedgeDisplayLabel(prize: PrizeTierItem): string {
   }
   const raw = prize.label.en.trim() || prize.tierName.en.trim();
   if (raw) {
-    return raw.length > 14 ? `${raw.slice(0, 13)}…` : raw;
+    return raw.length > 13 ? `${raw.slice(0, 12)}…` : raw;
   }
   if (rType === "try_again") return "Try Again";
   if (rType === "no_prize") return "Consolation";
@@ -58,16 +56,11 @@ const RIM_DOTS = Array.from({ length: 24 }, (_, idx) => {
 });
 
 /**
- * Real-time interactive SVG Live Preview of the Prize Wheel inside `/admin`.
- * Reflects unsaved draft wedges immediately and lets the organizer test-spin
- * using weighted odds without spinning up a second WebGL `<Canvas>`.
+ * Compact, non-scrollable inline Live Preview Prize Wheel card pinned beside
+ * the Prize Pool editor. Updates in real time on every wedge edit and supports
+ * weighted Test Spins without opening a second WebGL `<Canvas>`.
  */
-export function WheelLivePreviewModal({
-  open,
-  onClose,
-  eventTitle,
-  prizes,
-}: WheelLivePreviewModalProps) {
+export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCardProps) {
   const reducedMotion = useReducedMotion();
   const [rotationDeg, setRotationDeg] = useState(0);
   const [isSpinning, setIsSpinning] = useState(false);
@@ -78,14 +71,12 @@ export function WheelLivePreviewModal({
     () => activePrizes.reduce((sum, p) => sum + Math.max(0, p.weight), 0),
     [activePrizes],
   );
-
   const sliceAngle = activePrizes.length > 0 ? 360 / activePrizes.length : 360;
 
   const handleTestSpin = () => {
     if (activePrizes.length < 2 || totalWeight <= 0 || isSpinning) return;
     playUiTap();
 
-    // Pick a weighted random preview winner matching the draft odds
     let threshold = Math.random() * totalWeight;
     let pickedIdx = 0;
     for (let i = 0; i < activePrizes.length; i++) {
@@ -113,61 +104,56 @@ export function WheelLivePreviewModal({
         setIsSpinning(false);
         setLastWinner(picked);
       },
-      reducedMotion ? 350 : 3200,
+      reducedMotion ? 350 : 3000,
     );
   };
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Live Prize Wheel Preview"
-      subtitle={`${eventTitle || "Untitled Event"} · ${activePrizes.length} active segments (live draft)`}
-      size="md"
-      footer={
-        <>
+    <SculptedCard
+      variant="gold"
+      className="flex h-full flex-col justify-between overflow-hidden text-center"
+    >
+      <SculptedCardHeader
+        icon={Disc}
+        iconVariant="gold"
+        title="Live Wheel Preview"
+        subtitle={`${eventTitle || "Untitled Event"} · ${activePrizes.length} active`}
+        tooltip="Reflects your unsaved wedge edits live. Test Spin simulates weighted odds without affecting real stock."
+        className="mb-1.5 w-full"
+        action={
           <Button
             variant="cmsPill"
             size="sm"
+            disabled={isSpinning || rotationDeg === 0}
             onClick={() => {
+              playUiTap();
               setRotationDeg(0);
               setLastWinner(null);
             }}
-            disabled={isSpinning}
+            aria-label="Reset preview wheel"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset</span>
           </Button>
-          <Button
-            variant="cmsPrimary"
-            size="sm"
-            disabled={activePrizes.length < 2 || totalWeight <= 0 || isSpinning}
-            onClick={handleTestSpin}
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>{isSpinning ? "Spinning…" : "Test Spin"}</span>
-          </Button>
-        </>
-      }
-    >
+        }
+      />
+
       {activePrizes.length < 2 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/25 px-6 py-12 text-center">
-          <p className="text-sm font-bold text-white">Add at least 2 active wedges</p>
-          <p className="mt-1 max-w-xs text-xs text-white/60">
-            Configure 2 or more active prize wedges in the pool editor to preview and test-spin your
-            wheel live.
+        <div className="my-auto flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/20 px-5 py-8 text-center">
+          <Disc className="mb-2.5 h-8 w-8 text-[#fbcfe8]/65" />
+          <p className="text-xs font-bold text-white">Add at least 2 active wedges</p>
+          <p className="mt-1 max-w-[220px] text-[11px] leading-relaxed text-white/60">
+            Your live wheel preview updates automatically as soon as 2 or more wedges are active.
           </p>
         </div>
       ) : (
-        <div className="flex flex-col items-center">
-          {/* Interactive SVG Wheel */}
-          <div className="relative flex w-full max-w-[320px] items-center justify-center">
-            {/* Top Pointer Flapper */}
+        <div className="my-auto flex w-full flex-col items-center">
+          {/* Compact SVG Wheel */}
+          <div className="relative flex w-full max-w-[235px] items-center justify-center xl:max-w-[248px]">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-2.5 left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+              className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
             >
-              <svg width="30" height="36" viewBox="0 0 30 36" fill="none">
+              <svg width="24" height="30" viewBox="0 0 30 36" fill="none">
                 <title>Wheel pointer</title>
                 <path
                   d="M15 34L3 10C1.8 6 4.8 2 9 2H21C25.2 2 28.2 6 27 10L15 34Z"
@@ -181,10 +167,9 @@ export function WheelLivePreviewModal({
 
             <svg
               viewBox="0 0 400 400"
-              className="h-auto w-full drop-shadow-[0_18px_40px_rgba(0,0,0,0.6)]"
+              className="h-auto w-full drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
             >
               <title>Live prize wheel preview</title>
-              {/* Outer Gold Rim */}
               <circle cx="200" cy="200" r="194" fill="#18202c" stroke="#E5B84B" strokeWidth="6" />
               <circle
                 cx="200"
@@ -195,7 +180,6 @@ export function WheelLivePreviewModal({
                 strokeWidth="2"
               />
 
-              {/* 24 Rim LEDs */}
               {RIM_DOTS.map((dot) => (
                 <circle
                   key={dot.id}
@@ -203,17 +187,16 @@ export function WheelLivePreviewModal({
                   cy={dot.y}
                   r="3.2"
                   fill={dot.warm ? "#FDE68A" : "#FBCFE8"}
-                  opacity={isSpinning ? 0.95 : 0.72}
+                  opacity={isSpinning ? 0.95 : 0.7}
                 />
               ))}
 
-              {/* Rotating Rotor */}
               <g
                 style={{
                   transform: `rotate(${rotationDeg}deg)`,
                   transformOrigin: "200px 200px",
                   transition: isSpinning
-                    ? `transform ${reducedMotion ? "0.35s" : "3.2s"} cubic-bezier(0.12, 0.88, 0.14, 1)`
+                    ? `transform ${reducedMotion ? "0.35s" : "3s"} cubic-bezier(0.12, 0.88, 0.14, 1)`
                     : "none",
                 }}
               >
@@ -272,37 +255,45 @@ export function WheelLivePreviewModal({
                 })}
               </g>
 
-              {/* Center Hub */}
               <circle cx="200" cy="200" r="28" fill="#090D16" stroke="#F5B841" strokeWidth="4" />
               <circle cx="200" cy="200" r="10" fill="#FBCFE8" />
             </svg>
           </div>
 
-          {/* Test Spin Outcome Pill */}
-          <div className="mt-4 flex min-h-[42px] w-full items-center justify-center rounded-2xl border border-white/15 bg-black/35 px-4 py-2 text-center">
+          {/* Outcome Strip */}
+          <div className="mt-2.5 flex min-h-[34px] w-full items-center justify-center rounded-xl border border-white/12 bg-black/35 px-3 py-1.5 text-center">
             {lastWinner ? (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                <Sparkles className="h-3.5 w-3.5 text-[#f5b841]" />
-                <span className="text-white/70">Test landed on:</span>
-                <strong className="font-bold text-white">
+              <div className="flex items-center justify-center gap-1.5 truncate text-[11px]">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#f5b841]" />
+                <span className="text-white/65">Landed:</span>
+                <strong className="truncate font-bold text-white">
                   {resolveWedgeDisplayLabel(lastWinner)}
                 </strong>
-                {lastWinner.tierName.en && (
-                  <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono-tech text-[10px] text-[#fbcfe8]">
-                    {lastWinner.tierName.en}
-                  </span>
-                )}
               </div>
             ) : (
-              <p className="font-mono-tech text-[11px] text-white/55">
+              <p className="font-mono-tech text-[10px] text-white/55">
                 {isSpinning
                   ? "Simulating weighted spin…"
-                  : "Click Test Spin to simulate your current draft odds"}
+                  : totalWeight > 0
+                    ? "Click Test Spin to simulate draft odds"
+                    : "Set win chances > 0% to test spin"}
               </p>
             )}
           </div>
+
+          <Button
+            variant="cmsPrimary"
+            size="md"
+            fullWidth
+            className="mt-2.5"
+            disabled={activePrizes.length < 2 || totalWeight <= 0 || isSpinning}
+            onClick={handleTestSpin}
+          >
+            <Play className="h-4 w-4 shrink-0" />
+            <span>{isSpinning ? "Spinning Preview…" : "Test Spin"}</span>
+          </Button>
         </div>
       )}
-    </Modal>
+    </SculptedCard>
   );
 }

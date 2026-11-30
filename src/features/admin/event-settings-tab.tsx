@@ -1,0 +1,335 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { DatePicker, type DatePickerPreset } from "@/components/ui/date-picker";
+import { type DropdownOption, DropdownSelect } from "@/components/ui/dropdown";
+import { FormField } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
+import { SculptedCard, SculptedCardHeader } from "@/components/ui/sculpted-card";
+import { SwitchRow } from "@/components/ui/switch";
+import { useToast } from "@/components/ui/toast";
+import { Tooltip } from "@/components/ui/tooltip";
+import { updateAdminEventConfigAction } from "@/features/admin/actions";
+import type { DynamicEventConfig } from "@/features/spin/server-store";
+import { useStageDirector } from "@/features/spin/stage-director-context";
+import { RotateCcw, Save, Sliders } from "lucide-react";
+import { useCallback, useState } from "react";
+
+interface EventSettingsTabProps {
+  event: DynamicEventConfig;
+  onUpdated: () => Promise<void>;
+}
+
+const EVENT_STATUS_OPTIONS: readonly DropdownOption<DynamicEventConfig["status"]>[] = [
+  {
+    value: "live",
+    label: "LIVE — Accepting Spins",
+    description: "Guests with valid invite links can register and spin",
+    badgeColor: "#10B981",
+  },
+  {
+    value: "paused",
+    label: "PAUSED — Spins Halted",
+    description: "Registration and spins are temporarily paused",
+    badgeColor: "#F59E0B",
+  },
+  {
+    value: "draft",
+    label: "DRAFT — Pre-Launch",
+    description: "Organizer configuration mode",
+    badgeColor: "#38BDF8",
+  },
+  {
+    value: "ended",
+    label: "ENDED — Concluded",
+    description: "Read-only Winners Board remains accessible",
+    badgeColor: "#F43F5E",
+  },
+];
+
+const END_DATE_PRESETS: readonly DatePickerPreset[] = [
+  { label: "+7d", offsetDays: 7 },
+  { label: "+30d", offsetDays: 30 },
+  { label: "No end date", offsetDays: null },
+];
+
+function isoToCalendarDate(iso: string | undefined | null): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Event Workspace Tab 4 — Dedicated Event Settings:
+ * Manages lifecycle status, per-event budget cap, end date, localized EN/FIL copy,
+ * and public wall visibility toggles with clean empty placeholders.
+ */
+export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
+  const { refreshPublicEventState } = useStageDirector();
+  const { toast } = useToast();
+
+  const [titleEn, setTitleEn] = useState(event.content.title.en);
+  const [titleFil, setTitleFil] = useState(event.content.title.fil);
+  const [subtitleEn, setSubtitleEn] = useState(event.content.subtitle.en);
+  const [wallTitleEn, setWallTitleEn] = useState(event.content.wallTitle.en);
+  const [status, setStatus] = useState<DynamicEventConfig["status"]>(event.status);
+  const [budgetCapPhp, setBudgetCapPhp] = useState(event.budgetCapPhp);
+  const [endsDate, setEndsDate] = useState(() => isoToCalendarDate(event.endsAtIso));
+  const [showAmounts, setShowAmounts] = useState(event.settings.showAmounts);
+  const [showGuardianField, setShowGuardianField] = useState(event.settings.showGuardianField);
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"save" | "discard" | null>(null);
+
+  const hasChanges =
+    event.id === "" ||
+    status !== event.status ||
+    Number(budgetCapPhp) !== event.budgetCapPhp ||
+    endsDate !== isoToCalendarDate(event.endsAtIso) ||
+    titleEn !== event.content.title.en ||
+    titleFil !== event.content.title.fil ||
+    subtitleEn !== event.content.subtitle.en ||
+    wallTitleEn !== event.content.wallTitle.en ||
+    showAmounts !== event.settings.showAmounts ||
+    showGuardianField !== event.settings.showGuardianField;
+
+  const handleSave = useCallback(async () => {
+    setIsSaving(true);
+    setConfirmAction(null);
+    const endsAtIso = endsDate ? new Date(`${endsDate}T23:59:59+08:00`).toISOString() : "";
+    const res = await updateAdminEventConfigAction(
+      {
+        status,
+        budgetCapPhp: Number(budgetCapPhp) || 0,
+        endsAtIso,
+        content: {
+          title: {
+            en: titleEn.trim() || "Untitled Event",
+            fil: titleFil.trim() || titleEn.trim() || "Untitled Event",
+          },
+          subtitle: { en: subtitleEn.trim(), fil: event.content.subtitle.fil || subtitleEn.trim() },
+          wallTitle: {
+            en: wallTitleEn.trim() || "Winners Board",
+            fil: wallTitleEn.trim() || "Winners Board",
+          },
+          resultHeadline: event.content.resultHeadline,
+        },
+        settings: {
+          ...event.settings,
+          showAmounts,
+          showGuardianField,
+        },
+      },
+      event.id || undefined,
+    );
+    setIsSaving(false);
+
+    if (res.ok) {
+      await refreshPublicEventState();
+      await onUpdated();
+      toast("Event settings saved and synced.");
+    } else {
+      toast({ message: res.error, variant: "error" });
+    }
+  }, [
+    status,
+    budgetCapPhp,
+    endsDate,
+    titleEn,
+    titleFil,
+    subtitleEn,
+    wallTitleEn,
+    showAmounts,
+    showGuardianField,
+    event,
+    refreshPublicEventState,
+    onUpdated,
+    toast,
+  ]);
+
+  const handleDiscard = useCallback(() => {
+    setTitleEn(event.content.title.en);
+    setTitleFil(event.content.title.fil);
+    setSubtitleEn(event.content.subtitle.en);
+    setWallTitleEn(event.content.wallTitle.en);
+    setStatus(event.status);
+    setBudgetCapPhp(event.budgetCapPhp);
+    setEndsDate(isoToCalendarDate(event.endsAtIso));
+    setShowAmounts(event.settings.showAmounts);
+    setShowGuardianField(event.settings.showGuardianField);
+    setConfirmAction(null);
+    toast({ message: "Unsaved event settings discarded.", variant: "info" });
+  }, [event, toast]);
+
+  return (
+    <div className="mx-auto w-full max-w-4xl">
+      <SculptedCard>
+        <SculptedCardHeader
+          icon={Sliders}
+          iconVariant="gold"
+          title="Event Settings & Configuration"
+          subtitle="Lifecycle status, budget cap, localized copy & public board privacy toggles"
+          action={
+            <div className="flex items-center gap-2">
+              {hasChanges && (
+                <Tooltip content="Discard unsaved settings">
+                  <Button
+                    variant="dangerPill"
+                    size="sm"
+                    disabled={isSaving}
+                    onClick={() => setConfirmAction("discard")}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Discard</span>
+                  </Button>
+                </Tooltip>
+              )}
+              <Button
+                variant="cmsPrimary"
+                size="sm"
+                disabled={isSaving}
+                onClick={() => setConfirmAction("save")}
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{isSaving ? "Saving…" : "Save Settings"}</span>
+              </Button>
+            </div>
+          }
+        />
+
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <FormField
+              htmlFor="ev-set-status"
+              label="Event Lifecycle"
+              tooltip="Only LIVE events accept guest spins."
+            >
+              <DropdownSelect
+                id="ev-set-status"
+                value={status}
+                options={EVENT_STATUS_OPTIONS}
+                onChange={setStatus}
+                ariaLabel="Event lifecycle status"
+              />
+            </FormField>
+
+            <FormField
+              htmlFor="ev-set-budget"
+              label="Budget Cap (PHP)"
+              tooltip="Target maximum cash prize pool for this event."
+            >
+              <Input
+                id="ev-set-budget"
+                type="number"
+                min={0}
+                step={500}
+                prefixNode="₱"
+                value={budgetCapPhp || ""}
+                placeholder="e.g. 5000"
+                onChange={(e) => setBudgetCapPhp(Math.max(0, Number(e.target.value) || 0))}
+                className="font-mono-tech font-bold text-[#fbcfe8]"
+              />
+            </FormField>
+
+            <FormField htmlFor="ev-set-end" label="Event End Date">
+              <DatePicker
+                value={endsDate}
+                onChange={setEndsDate}
+                placeholder="No end date"
+                ariaLabel="Event end date"
+                presets={END_DATE_PRESETS}
+              />
+            </FormField>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <FormField htmlFor="ev-set-title-en" label="Headline (English)">
+              <Input
+                id="ev-set-title-en"
+                type="text"
+                value={titleEn}
+                placeholder="e.g. Pasko 2026 Aguinaldo Wheel"
+                onChange={(e) => setTitleEn(e.target.value)}
+              />
+            </FormField>
+
+            <FormField htmlFor="ev-set-title-fil" label="Headline (Filipino)">
+              <Input
+                id="ev-set-title-fil"
+                type="text"
+                value={titleFil}
+                placeholder="Optional Filipino headline"
+                onChange={(e) => setTitleFil(e.target.value)}
+              />
+            </FormField>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <FormField htmlFor="ev-set-wall" label="Winners Board Title">
+              <Input
+                id="ev-set-wall"
+                type="text"
+                value={wallTitleEn}
+                placeholder="e.g. Wall of Blessings"
+                onChange={(e) => setWallTitleEn(e.target.value)}
+              />
+            </FormField>
+
+            <FormField htmlFor="ev-set-sub" label="Registration Subtitle">
+              <Input
+                id="ev-set-sub"
+                type="text"
+                value={subtitleEn}
+                placeholder="e.g. Enter your details below to spin the 3D prize wheel."
+                onChange={(e) => setSubtitleEn(e.target.value)}
+              />
+            </FormField>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+            <SwitchRow
+              title="Show ₱ on Wall"
+              description="Display cash prize amounts on the public board"
+              checked={showAmounts}
+              onChange={setShowAmounts}
+            />
+
+            <SwitchRow
+              title="Guardian Field"
+              description="Show optional guardian name input on guest registration"
+              checked={showGuardianField}
+              onChange={setShowGuardianField}
+            />
+          </div>
+        </div>
+      </SculptedCard>
+
+      <ConfirmModal
+        open={confirmAction === "save"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => void handleSave()}
+        title="Save Event Settings"
+        description="Update this event's lifecycle status, budget cap, copy, and public board toggles?"
+        icon={Save}
+        confirmLabel="Save & Apply"
+        isLoading={isSaving}
+      />
+
+      <ConfirmModal
+        open={confirmAction === "discard"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleDiscard}
+        title="Discard Unsaved Changes"
+        description="Revert all unsaved edits in Event Settings back to the saved state?"
+        icon={RotateCcw}
+        tone="danger"
+        confirmLabel="Discard Changes"
+      />
+    </div>
+  );
+}
