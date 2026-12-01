@@ -118,7 +118,7 @@ export async function fetchInviteAccessAction(rawCode: string): Promise<{
 }> {
   const allowed = await checkServerRateLimit({
     scope: "invite_lookup",
-    maxHits: 30,
+    maxHits: 60,
     windowSeconds: 60,
   });
 

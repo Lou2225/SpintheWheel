@@ -72,7 +72,9 @@ function isMaskedCode(code: string): boolean {
 function readSessionPlaintextMap(): Record<string, string> {
   if (typeof window === "undefined") return {};
   try {
-    const raw = window.sessionStorage.getItem(INVITE_SESSION_CODES_KEY);
+    const raw =
+      window.localStorage.getItem(INVITE_SESSION_CODES_KEY) ??
+      window.sessionStorage.getItem(INVITE_SESSION_CODES_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
@@ -84,9 +86,11 @@ function readSessionPlaintextMap(): Record<string, string> {
 function writeSessionPlaintextMap(map: Record<string, string>): void {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(INVITE_SESSION_CODES_KEY, JSON.stringify(map));
+    const serialized = JSON.stringify(map);
+    window.localStorage.setItem(INVITE_SESSION_CODES_KEY, serialized);
+    window.sessionStorage.setItem(INVITE_SESSION_CODES_KEY, serialized);
   } catch {
-    // Ignore sessionStorage errors
+    // Ignore storage errors
   }
 }
 

@@ -34,6 +34,7 @@ import {
   saveOfflineEntryDraft,
 } from "@/lib/offline/draft-store";
 import { useQualityTier, useReducedMotion } from "@/lib/perf/quality-tier";
+import { broadcastLiveSync } from "@/lib/supabase/live-sync";
 import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
 import type { AnalyticsEventPayload } from "@/lib/validation/analytics";
 import {
@@ -479,6 +480,9 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
 
       if ((access.state === "active" || access.state === "already_used") && access.eventId) {
         void refreshPublicEventState(access.eventId);
+        if (access.state === "active" && !access.isOpenPreview) {
+          broadcastLiveSync("admin");
+        }
       }
 
       if (access.state === "already_used") {
@@ -747,6 +751,8 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     await clearOfflineEntryDraft(inviteCode);
     setHasSavedDraft(false);
     setSpinResult(response.data);
+    // Notify open Admin Dashboard & Winners Board tabs immediately (zero-PII ping)
+    broadcastLiveSync("admin");
 
     triggerWheelSpin({
       segmentIndex: response.data.segmentIndex,
@@ -757,6 +763,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
         trackZeroPiiEvent("result_viewed", { segmentIndex: response.data.segmentIndex });
         if (rewardType === "cash" || rewardType === "item") {
           void refreshWallEntries();
+          broadcastLiveSync("wall");
           if (!reducedMotion) {
             fireCelebrationFireworks();
           }
@@ -833,11 +840,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
   const isInviteBlocked =
     inviteAccess?.state === "expired" ||
     inviteAccess?.state === "revoked" ||
-    // "not_found" only blocks when we are NOT on the form step.
-    // On the form step the user can still type a valid code — so don't
-    // show the blocked screen (this avoids the flash when returning from
-    // the Winners Board on the root landing page where no code is pre-filled).
-    (inviteAccess?.state === "not_found" && step !== "form");
+    (inviteAccess?.state === "not_found" && initialStep !== "wall");
   const eventHeadline = eventConfig?.content.title[locale] || messages.intro.greetingDefault;
   const eventSubtitle = eventConfig?.content.subtitle[locale] || messages.intro.subtitleDefault;
   const wallTitle = eventConfig?.content.wallTitle[locale] || messages.wall.title;

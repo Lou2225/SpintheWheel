@@ -1,11 +1,17 @@
 "use client";
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { subscribeLiveSync } from "@/lib/supabase/live-sync";
 import { useEffect, useRef } from "react";
 
+const WALL_FALLBACK_POLL_MS = 10_000;
+
 /**
- * Subscribes to Supabase Realtime `postgres_changes` on `public.spins` when Supabase
- * is configured, invoking `onUpdate` whenever a new spin lands or a payout status changes.
+ * Keeps the public Winners Board real-time for both anonymous guests and authenticated admins:
+ * - Listens to zero-PII Supabase Realtime Broadcast pings (`wall` / `admin`) so anonymous guests
+ *   get instant updates without needing direct RLS table access (`GEMINI.md` §4 #5).
+ * - Also listens to `postgres_changes` on `public.spins` when authenticated.
+ * - Includes a visibility-aware fallback refresh on tab focus / periodic sync.
  * Honors `document.hidden` by deferring refreshes until the tab regains visibility (`GEMINI.md` §8).
  */
 export function useRealtimeWall(onUpdate: () => void, enabled = true): void {
@@ -14,10 +20,6 @@ export function useRealtimeWall(onUpdate: () => void, enabled = true): void {
 
   useEffect(() => {
     if (!enabled) {
-      return;
-    }
-    const client = getSupabaseBrowserClient();
-    if (!client) {
       return;
     }
 
@@ -38,24 +40,51 @@ export function useRealtimeWall(onUpdate: () => void, enabled = true): void {
       }
     };
 
-    document.addEventListener("visibilitychange", handleVisibility);
+    const handleFocus = () => {
+      if (typeof document === "undefined" || !document.hidden) {
+        onUpdateRef.current();
+      }
+    };
 
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
+
+    const unsubscribeBroadcast = subscribeLiveSync((kind) => {
+      if (kind === "wall" || kind === "admin") {
+        triggerRefresh();
+      }
+    });
+
+    const client = getSupabaseBrowserClient();
     const channel = client
-      .channel("public-spins-realtime")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "spins",
-        },
-        triggerRefresh,
-      )
-      .subscribe();
+      ? client
+          .channel("public-spins-realtime")
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "spins",
+            },
+            triggerRefresh,
+          )
+          .subscribe()
+      : null;
+
+    const pollTimer = window.setInterval(() => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        onUpdateRef.current();
+      }
+    }, WALL_FALLBACK_POLL_MS);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
-      void client.removeChannel(channel);
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(pollTimer);
+      unsubscribeBroadcast();
+      if (client && channel) {
+        void client.removeChannel(channel);
+      }
     };
   }, [enabled]);
 }

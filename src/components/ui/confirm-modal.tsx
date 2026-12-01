@@ -5,7 +5,8 @@ import { IconBadge, type IconBadgeProps } from "@/components/ui/icon-badge";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { AlertTriangle, type LucideIcon, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface ConfirmModalProps {
   /** Whether the modal is visible. */
@@ -50,6 +51,12 @@ export function ConfirmModal({
   tone = "default",
   isLoading = false,
 }: ConfirmModalProps) {
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
   // Close on Escape key
   useEffect(() => {
     if (!open) return;
@@ -65,7 +72,11 @@ export function ConfirmModal({
   const isDanger = tone === "danger";
   const DisplayIcon = Icon ?? (isDanger ? AlertTriangle : undefined);
 
-  return (
+  if (!isMounted) {
+    return null;
+  }
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -80,7 +91,7 @@ export function ConfirmModal({
               onCancel();
             }
           }}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 px-4 backdrop-blur-md"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 backdrop-blur-md"
         >
           <motion.dialog
             open
@@ -156,6 +167,7 @@ export function ConfirmModal({
           </motion.dialog>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -6,7 +6,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { type LucideIcon, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface ModalProps {
   open: boolean;
@@ -38,6 +39,12 @@ export function Modal({
   children,
   footer,
 }: ModalProps) {
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
   useEffect(() => {
     if (!open) {
       return;
@@ -53,7 +60,11 @@ export function Modal({
 
   const maxWidthClass = size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-xl" : "max-w-md";
 
-  return (
+  if (!isMounted) {
+    return null;
+  }
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -68,7 +79,7 @@ export function Modal({
               onClose();
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-3 py-4 backdrop-blur-md sm:px-4"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 px-3 py-4 backdrop-blur-md sm:px-4"
         >
           <motion.dialog
             open
@@ -134,6 +145,7 @@ export function Modal({
           </motion.dialog>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -6,6 +6,7 @@ import {
   type DynamicEventConfig,
   type PrizeTierItem,
 } from "@/features/spin/server-store";
+import { subscribeLiveSync } from "@/lib/supabase/live-sync";
 import {
   BUILT_IN_SCENERY_PRESETS,
   type BuiltInSceneryId,
@@ -19,6 +20,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -296,14 +298,24 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
   const [activePrizes, setActivePrizes] = useState<readonly PrizeTierItem[]>(DEFAULT_EVENT_PRIZES);
   const [eventConfig, setEventConfig] = useState<DynamicEventConfig | null>(null);
   const [previewSceneryId, setPreviewSceneryId] = useState<BuiltInSceneryId | null>(null);
+  const trackedEventIdRef = useRef<string | undefined>(undefined);
+  const modeRef = useRef<StageMode>(mode);
+  modeRef.current = mode;
 
   const refreshPublicEventState = useCallback(async (eventId?: string) => {
-    const res = await fetchPublicEventStateAction(eventId);
+    const targetId = eventId ?? trackedEventIdRef.current;
+    if (eventId) {
+      trackedEventIdRef.current = eventId;
+    }
+    const res = await fetchPublicEventStateAction(targetId);
     if (res.ok) {
       if (res.data.prizes.length >= 2) {
         setActivePrizes(res.data.prizes);
       }
       setEventConfig(res.data.event);
+      if (res.data.event.id && !trackedEventIdRef.current) {
+        trackedEventIdRef.current = res.data.event.id;
+      }
     }
   }, []);
 
@@ -324,6 +336,40 @@ export function StageDirectorProvider({ children }: { children: ReactNode }) {
       }
     }
     void refreshPublicEventState();
+
+    // Real-time event & prize updates on open guest tabs (never interrupts an active spin)
+    let pendingWhileHidden = false;
+    const safeRefresh = () => {
+      if (modeRef.current === "spinning" || modeRef.current === "entering") {
+        return;
+      }
+      if (typeof document !== "undefined" && document.hidden) {
+        pendingWhileHidden = true;
+        return;
+      }
+      void refreshPublicEventState();
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden && pendingWhileHidden) {
+        pendingWhileHidden = false;
+        safeRefresh();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    const unsubscribeLive = subscribeLiveSync((kind) => {
+      if (kind === "event") {
+        safeRefresh();
+      }
+    });
+    const fallbackTimer = window.setInterval(safeRefresh, 15_000);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      unsubscribeLive();
+      window.clearInterval(fallbackTimer);
+    };
   }, [refreshPublicEventState]);
 
   const currentPhaseList = TIME_OF_DAY_PALETTES[timePhase];

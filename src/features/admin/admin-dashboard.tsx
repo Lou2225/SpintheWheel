@@ -41,7 +41,8 @@ import { playUiTap } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
 import { useReducedMotion } from "@/lib/perf/quality-tier";
 import type { AdminAuthMode } from "@/lib/security/admin-session";
-import { useRealtimeWall } from "@/lib/supabase/use-realtime-wall";
+import { broadcastLiveSync } from "@/lib/supabase/live-sync";
+import { useRealtimeAdmin } from "@/lib/supabase/use-realtime-admin";
 import {
   ArrowLeft,
   BarChart3,
@@ -332,12 +333,21 @@ export function AdminDashboard() {
     };
   }, [isUnlocked, otpSent, loadSnapshot]);
 
-  // Real-time push updates when Supabase Realtime is active
-  useRealtimeWall(() => {
+  // Real-time push updates across all admin tables (Postgres Realtime + Broadcast pings)
+  useRealtimeAdmin(() => {
     void loadSnapshot();
   }, isUnlocked);
 
-  // Real-time background sync without unnecessary React re-renders
+  // Sync CMS theme attribute to <html> so portaled modals inherit `--cms-popover-bg`
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.cmsTheme = isBlueTheme ? "blue" : "classic";
+    return () => {
+      delete root.dataset.cmsTheme;
+    };
+  }, [isBlueTheme]);
+
+  // Safety background sync on focus + 10s visibility-aware fallback when Replication isn't toggled
   useEffect(() => {
     if (!isUnlocked) {
       return;
@@ -351,13 +361,19 @@ export function AdminDashboard() {
       if (typeof document !== "undefined" && !document.hidden) {
         void loadSnapshot();
       }
-    }, 4000);
+    }, 10_000);
 
     return () => {
       window.removeEventListener("focus", onFocus);
       window.clearInterval(interval);
     };
   }, [isUnlocked, loadSnapshot]);
+
+  const handleAdminMutationRefresh = useCallback(async () => {
+    await loadSnapshot();
+    broadcastLiveSync("event");
+    broadcastLiveSync("wall");
+  }, [loadSnapshot]);
 
   const handleSelectTheme = (nextBlue: boolean) => {
     setIsBlueTheme(nextBlue);
@@ -459,8 +475,9 @@ export function AdminDashboard() {
     broadcastAdminAuthEvent("signed-out");
     try {
       window.sessionStorage.removeItem(INVITE_SESSION_CODES_KEY);
+      window.localStorage.removeItem(INVITE_SESSION_CODES_KEY);
     } catch {
-      // Ignore sessionStorage errors
+      // Ignore storage errors
     }
     lastSnapshotJsonRef.current = "";
     setIsUnlocked(false);
@@ -1304,7 +1321,7 @@ export function AdminDashboard() {
                         playUiTap();
                         setIsCreateEventOpen(true);
                       }}
-                      onUpdated={() => loadSnapshot()}
+                      onUpdated={handleAdminMutationRefresh}
                     />
                   ) : (
                     <EventsDirectoryPanel
@@ -1334,7 +1351,7 @@ export function AdminDashboard() {
                     onChangePage={setSettingsSubPage}
                     onSelectTheme={handleSelectTheme}
                     onLockSession={(scope = "local") => setLockConfirmScope(scope)}
-                    onUpdated={() => loadSnapshot()}
+                    onUpdated={handleAdminMutationRefresh}
                   />
                 )}
               </motion.div>
