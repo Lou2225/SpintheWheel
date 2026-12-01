@@ -78,7 +78,7 @@ The *aguinaldo* (Christmas gift-giving) tradition is central to Filipino family 
 
 This project was conceived to digitize and gamify this tradition. Rather than a simple bank transfer, each inaanak spins a **3D prize wheel** to discover their Christmas gift amount — turning a routine transaction into a memorable shared experience.
 
-The application doubles as a **portfolio piece**, demonstrating full-stack web engineering competence: custom WebGL shaders, server-authoritative game logic, production-grade security (Supabase RLS, Cloudflare Turnstile, Postgres rate limiting), and a pixel-perfect cinematic mobile UI.
+The application doubles as a **portfolio piece**, demonstrating full-stack web engineering competence: custom WebGL shaders, server-authoritative game logic, production-grade security (Supabase RLS, SHA-256 hashed one-time invite codes, Postgres rate limiting), and a pixel-perfect cinematic mobile UI.
 
 ### 2.2 Problem Statement
 
@@ -169,21 +169,21 @@ flowchart LR
         IDB[("IndexedDB\nOffline form draft")]
     end
     subgraph Server["Next.js Server (Vercel)"]
-        SA["Server Actions\nredeemInvite · submitEntry · spin · track"]
+        SA["Server Actions\nfetchInviteAccess · submitAndSpin · fetchWall · track"]
         ADM["Admin Actions\nanalytics queries · mutations"]
-        TS["Cloudflare Turnstile\n+ Postgres Rate Limit"]
+        RL["Postgres Rate Limit\n+ Zod Validation"]
     end
     subgraph DB["Supabase (Postgres)"]
         PG[("Postgres + RLS\nevents · prizes · invites\nparticipants · spins · audit")]
         RPC["fn_spin()\nAtomic transaction\nSELECT FOR UPDATE"]
-        RT["Realtime\npublic_wall channel"]
+        RT["Realtime\nBroadcast + postgres_changes"]
         AUTH["Auth\n(Admin only — Email OTP)"]
     end
 
     UI --> SA
     UI --> IDB
     SW -.- UI
-    SA --> TS
+    SA --> RL
     SA --> RPC
     RPC --> PG
     ADM --> PG
@@ -199,12 +199,12 @@ The frontend is a **Next.js 15 App Router** application with React 19 and TypeSc
 
 | Route | Type | Purpose |
 |---|---|---|
-| `/` | Static (RSC) | Landing teaser page |
-| `/s/[code]` | Dynamic (RSC shell + client spin flow) | Guest invite → form → spin |
+| `/` | Static shell + client gate | Invite-only entry gate (`InviteCodeGate` — accepts raw code or pasted `/s/[code]` URL) |
+| `/s/[code]` | Dynamic (RSC shell + client spin flow) | Guest invite → form → confirm → 3D spin → reveal |
 | `/wall` | Static shell + Realtime client | Public Wall of Blessings |
 | `/admin` | Static shell + client dashboard | Admin Studio |
-| `/auth/callback` | Dynamic | Supabase OAuth callback |
-| `/manifest.webmanifest` | Dynamic | PWA manifest |
+| `/auth/callback` | Dynamic | Supabase Email OTP / Magic Link callback |
+| `/manifest.webmanifest` | Dynamic (`src/app/manifest.ts`) | PWA manifest |
 | `/sw.js` | Build-time generated | Service Worker (Serwist) |
 
 #### Component Organization
@@ -242,13 +242,14 @@ All data mutations and prize logic run through **Next.js Server Actions** — co
 
 | Action | File | Role |
 |---|---|---|
-| `redeemInvite` | `features/entry/actions.ts` | Validate invite code, create session cookie |
-| `submitEntry` | `features/entry/actions.ts` | Validate + store participant name + GCash |
-| `spin` | `features/spin/actions.ts` | Verify Turnstile, call `fn_spin()`, return prize |
-| `track` | `features/analytics/actions.ts` | Append an analytics event (allowlisted schema) |
-| `createEvent` / `updateEvent` | `features/admin/actions.ts` | Admin CRUD with audit log |
-| `generateInvites` | `features/admin/actions.ts` | Bulk invite generation with high-entropy codes |
-| `markPaid` | `features/admin/actions.ts` | Update payout status, write audit log |
+| `fetchInviteAccessAction` | `src/features/spin/actions.ts` | Rate-limited lookup of invite lifecycle state (`active`, `already_used`, `expired`, `revoked`, `not_found`) |
+| `submitAndSpinAction` | `src/features/spin/actions.ts` | Rate-limit, Zod validate, register participant, invoke `fn_spin()`, return `segmentIndex` + `landingJitter` |
+| `fetchPublicWallAction` | `src/features/spin/actions.ts` | Fetch masked winners from `public_wall` view |
+| `fetchPublicEventStateAction` | `src/features/spin/actions.ts` | Fetch active event configuration, scenery preset, and prize segments |
+| `trackAnalyticsEventAction` | `src/features/spin/actions.ts` | Append allowlisted zero-PII analytics event |
+| `createAdminEventAction` / `updateAdminEventConfigAction` | `src/features/admin/actions.ts` | Admin event CRUD + audit log |
+| `createAdminInviteAction` / `regenerateAdminInviteAction` | `src/features/admin/actions.ts` | Single/bulk invite generation & regeneration with SHA-256 hashing |
+| `updateAdminPayoutAction` / `voidAdminSpinAction` | `src/features/admin/actions.ts` | Payout tracking, spin voiding, and audit logging |
 
 All Server Actions return a discriminated union `{ ok: true, data: T } | { ok: false, error: string }` — they never throw raw errors to the client.
 
@@ -293,8 +294,8 @@ erDiagram
     INVITES {
         uuid id PK
         uuid event_id FK
-        text code_hash "bcrypt hash — plaintext never stored"
-        text code_hint "last 4 chars for display: 'ends in ...M2P'"
+        text code_hash "FIPS 180-4 SHA-256 hex digest — plaintext never stored"
+        text code_hint "first 4 chars masked: 'K7QX-••••'"
         text nickname_hint "shown on the invite page greeting"
         text status "unused|used|revoked"
         timestamptz expires_at "nullable; falls back to event ends_at"
@@ -345,7 +346,7 @@ erDiagram
 #### Key Design Decisions
 
 - **`participant_private` is a separate table** so that the main `participants` table (readable by the admin for participant management) never contains the raw GCash number. The private table is RLS-restricted to the service role only — no Supabase client, no PostgREST endpoint, no direct read.
-- **`invites.code_hash` stores the bcrypt hash**, never the plaintext code. The invite code is generated once and shown to the admin; after that it cannot be recovered, only regenerated.
+- **`invites.code_hash` stores the SHA-256 hash** (pure TypeScript FIPS 180-4 implementation), never the plaintext code. The plaintext code is cached only locally in the admin's browser (`localStorage`, cleared on sign-out) and is never persisted in Postgres; on another device it can only be regenerated.
 - **All JSONB columns are validated by Zod** (`src/lib/validation/event-config.ts`) on both save and read. Invalid JSONB cannot crash the guest flow — a safe default is substituted.
 - **`public_wall` is a PostgreSQL view** that exposes only `display_name`, `gcash_masked`, prize label/tier, and `spun_at`. It is the only object the guest's Supabase client is granted `SELECT` on.
 
@@ -355,16 +356,14 @@ Security is treated as a non-negotiable constraint, not a feature. Every layer e
 
 ```mermaid
 flowchart TD
-    G["Guest opens /s/[code]"] --> A["Server validates invite code\n(hash compare, expiry, status)"]
-    A -->|"Invalid / expired"| E["Friendly error screen\nNo session created"]
-    A -->|"Valid"| B["Short-lived signed httpOnly cookie\n(invite session, 30min TTL)"]
-    B --> C["Guest submits form\n(Server Action: submitEntry)"]
-    C --> D["Cloudflare Turnstile\ntoken verification"]
-    D --> F["Postgres rate limit RPC\n(per IP + per invite code)"]
+    G["Guest opens /s/[code]"] --> A["Server validates invite code\n(SHA-256 hash lookup, expiry, status)"]
+    A -->|"Invalid / expired / revoked"| E["Friendly blocked screen\nNo spin allowed"]
+    A -->|"Already used"| R["Idempotent replay\nShow recorded prize"]
+    A -->|"Valid"| C["Guest submits entry + spins\n(Server Action: submitAndSpinAction)"]
+    C --> F["Postgres rate limit RPC\n(per hashed IP + per invite code)"]
     F --> H["Zod server-side validation\n(same schema as client)"]
-    H --> I["INSERT participant\n+ participant_private\n(RLS: service_role only)"]
-    I --> J["Guest requests spin\n(Server Action: spin)"]
-    J --> K["fn_spin() — Postgres stored function\nSELECT FOR UPDATE row lock\nAtomic: validate → select → decrement stock → insert spin → mark invite used"]
+    H --> I["INSERT participant\n+ participant_private\n(RLS: service_role / admin only)"]
+    I --> K["fn_spin() — Postgres stored function\nSELECT FOR UPDATE row lock\nAtomic: validate → select → decrement stock → insert spin → mark invite used"]
     K --> L["Returns segmentIndex + jitter\nClient animates to result"]
 ```
 
@@ -372,62 +371,78 @@ flowchart TD
 
 ## 5. Technology Stack
 
-> All versions are pinned exactly in `pnpm-lock.yaml`. No canary or beta releases.
+> All versions are pinned exactly in `package.json` and `pnpm-lock.yaml` (managed by `pnpm@10.6.3` via Corepack). No canary or beta releases.
 
 ### Production Dependencies
 
 | Category | Package | Version | Role |
 |---|---|---|---|
-| **Framework** | `next` | 15.5.29 | App Router, Server Actions, RSC, Image optimization |
-| **UI Runtime** | `react`, `react-dom` | 19.0.9 | Component model |
-| **Language** | `typescript` | 5.8.2 | Strict type safety (`strict: true`, no `any`) |
-| **Styling** | `tailwindcss` | 4.0.14 | Utility CSS; design tokens in CSS variables |
-| **Style Utilities** | `clsx`, `tailwind-merge`, `class-variance-authority` | — | Conditional classes and component variants |
-| **UI Primitives** | `@radix-ui/*` (dialog, checkbox, select, tabs, tooltip) | — | Accessible headless primitives (shadcn/ui) |
-| **Icons** | `lucide-react` | 0.479.0 | Icon set |
-| **UI Animation** | `motion` | 12.5.0 | DOM transitions, presence, micro-interactions |
-| **Cinematic Timelines** | `gsap`, `@gsap/react` | 3.12.7 | Spin director, SplitText, camera keyframes |
-| **3D Rendering** | `three`, `@react-three/fiber` | 0.174.0 / 9.1.0 | WebGL scene graph |
-| **3D Helpers** | `@react-three/drei` | 10.0.4 | Helpers: OrbitControls, useGLTF, PerformanceMonitor |
-| **Post-Processing** | `@react-three/postprocessing`, `postprocessing` | 3.0.4 / 6.37.1 | Bloom, DOF, vignette, film grain |
-| **Confetti** | `canvas-confetti` | 1.9.3 | 2D win celebration overlay |
-| **Audio** | `howler` | 2.2.4 | Audio sprite player, iOS unlock, mute persistence |
-| **Forms** | `react-hook-form`, `@hookform/resolvers` | 7.54.2 / 4.1.3 | Performant form state |
-| **Validation** | `zod` | 3.24.2 | Shared client + server validation schemas |
-| **Backend** | `@supabase/supabase-js`, `@supabase/ssr` | 2.49.1 / 0.5.2 | Postgres client, Auth, Realtime, SSR cookies |
-| **PWA** | `@serwist/next`, `serwist` | 9.0.12 | Service Worker, precaching, offline strategy |
-| **Offline Store** | `idb-keyval` | 6.2.1 | IndexedDB wrapper for offline form drafts |
-| **QR Codes** | `qrcode` | 1.5.4 | Printable QR invite cards (admin only) |
+| **Framework** | `next` | `15.5.29` | App Router, Server Actions, RSC, dynamic manifest & metadata |
+| **UI Runtime** | `react`, `react-dom` | `19.0.9` | Component model, `createPortal` viewport modals |
+| **Language** | `typescript` | `5.8.2` | Strict type safety (`strict: true`, no `any`) |
+| **Styling** | `tailwindcss` | `4.0.14` | Utility CSS; theme-agnostic CSS variable design tokens (`src/styles/tokens.css`) |
+| **Style Utilities** | `clsx`, `tailwind-merge`, `class-variance-authority` | `2.1.1` / `3.0.2` / `0.7.1` | Conditional classes, Tailwind conflict resolution, typed component variants |
+| **UI Primitives** | `@radix-ui/react-checkbox`, `react-dialog`, `react-select`, `react-slot`, `react-tabs`, `react-tooltip` | `1.1.4` / `1.1.6` / `2.1.6` / `1.1.2` / `1.1.3` / `1.1.8` | Accessible headless primitives (shadcn/ui pattern) |
+| **Icons** | `lucide-react` | `0.479.0` | Crisp SVG icon library |
+| **UI Animation** | `motion` | `12.5.0` | DOM transitions, presence, micro-interactions, admin SVG charts |
+| **Cinematic Timelines** | `gsap`, `@gsap/react` | `3.12.7` / `2.1.2` | Spin director, camera choreography, reveal timelines |
+| **3D Rendering** | `three`, `@react-three/fiber` | `0.174.0` / `9.1.0` | Persistent WebGL2 scene graph & custom GLSL shaders |
+| **3D Helpers** | `@react-three/drei` | `10.0.4` | `<PerformanceMonitor>`, environment helpers, 3D text & geometry utilities |
+| **Post-Processing** | `@react-three/postprocessing`, `postprocessing` | `3.0.4` / `6.37.1` | Adaptive Bloom, vignette, and tone-mapped post-FX |
+| **Confetti** | `canvas-confetti` | `1.9.3` | 2D celebratory fireworks burst on win reveal |
+| **Audio** | `howler` | `2.2.4` | Audio playback, iOS gesture unlock, mute persistence |
+| **Forms** | `react-hook-form`, `@hookform/resolvers` | `7.54.2` / `4.1.3` | Performant controlled/uncontrolled form state & Zod resolver |
+| **Validation** | `zod` | `3.24.2` | Shared client ↔ server validation schemas & JSONB config parsing |
+| **Backend & Realtime** | `@supabase/supabase-js`, `@supabase/ssr` | `2.49.1` / `0.5.2` | Postgres queries, Admin Email OTP Auth, SSR cookies, Realtime Broadcast & `postgres_changes` |
+| **PWA** | `@serwist/next`, `serwist` | `9.0.12` | Service Worker generation, precaching, network-only security bypass |
+| **Offline Store** | `idb-keyval` | `6.2.1` | IndexedDB wrapper for offline form drafts (24h TTL) |
+| **QR Codes** | `qrcode` | `1.5.4` | Client-side QR generation for printable branded invite passes |
 
-### Development Dependencies
+### Development Dependencies & Tooling
 
-| Package | Role |
+| Category | Package / Tool | Version | Role |
+|---|---|---|---|
+| **Package Manager** | `pnpm` (via Node.js Corepack) | `10.6.3` | Deterministic lockfile (`pnpm-lock.yaml`) and fast installs |
+| **Linter & Formatter** | `@biomejs/biome` | `1.9.4` | Single-binary linting + formatting (replaces ESLint + Prettier) |
+| **Unit Testing** | `vitest` | `3.0.8` | Fast TypeScript unit tests (GCash utils, Zod validation, spin math, security) |
+| **E2E Testing** | `@playwright/test` | `1.51.1` | Mobile-viewport browser end-to-end tests |
+| **CSS Build** | `@tailwindcss/postcss` | `4.0.14` | PostCSS plugin for Tailwind CSS v4 |
+| **Type Definitions** | `@types/node`, `@types/react`, `@types/react-dom`, `@types/three`, `@types/howler`, `@types/canvas-confetti`, `@types/qrcode` | Pinned in `package.json` | Full strict-mode TypeScript bindings |
+| **Version Control** | Git + GitHub | — | Source control, Conventional Commits, Vercel deploy trigger |
+
+### Native Web & Browser Platform APIs Used
+
+| API | Role |
 |---|---|
-| `@biomejs/biome` | Linting + formatting (single binary, replaces ESLint + Prettier) |
-| `vitest` | Unit testing (validation, math, GCash utils) |
-| `@playwright/test` | End-to-end testing on mobile viewports |
-| `@tailwindcss/postcss` | PostCSS integration for Tailwind v4 |
+| **WebGL2 / GLSL** | Custom fragment/vertex shaders for dynamic sky gradients, parol glow, and 3D lighting |
+| **Web Audio API** | Procedural zero-asset sound synthesis (UI taps, tick clicks, chimes) paired with Howler.js |
+| **HTML5 Canvas 2D API** | Procedural high-resolution PNG generation for downloadable Branded QR Invite Passes (`qr-pass-canvas.ts`) |
+| **Web Crypto API (`crypto.getRandomValues`)** | Cryptographically secure invite code generation (`invite-code.ts`) |
+| **IndexedDB / `localStorage` / `sessionStorage`** | Offline entry drafts (24h TTL), guest step hydration on refresh, and local-only admin invite code cache |
+| **Service Worker & Page Visibility API** | Offline shell caching and pausing render loops/realtime sync when `document.hidden` |
+| **BroadcastChannel API** | Instant cross-tab Admin auth session synchronization |
+| **Google Fonts CDN (`<link>`)** | Webfont delivery (`Plus Jakarta Sans`, `Galada`, `Bebas Neue`, `JetBrains Mono`) bypassing Next.js Google font loader regex issues |
 
 ### Infrastructure
 
 | Service | Role |
 |---|---|
-| **Vercel** | Hosting, edge functions, preview deployments, analytics |
-| **Supabase** | Postgres, Auth (admin), Row-Level Security, Realtime |
-| **Cloudflare Turnstile** | Bot protection on guest form submission |
+| **Vercel** | Hosting, Next.js Server Actions, automatic GitHub CI/CD, preview deployments |
+| **Supabase** | Managed PostgreSQL 15, Admin Email OTP Auth, Row-Level Security, Realtime (Broadcast + Postgres Replication) |
 
-### Explicitly Rejected Dependencies
+### Explicitly Rejected / Removed Dependencies
 
-The following were considered and rejected to protect bundle size and schedule:
+The following were considered and rejected (or removed) to protect bundle size, UX smoothness, and schedule:
 
-| Rejected | Replaced by | Saving |
+| Rejected / Removed | Replaced by | Benefit |
 |---|---|---|
-| `tsParticles` (~40 KB gz) | R3F `<Points>` / `<InstancedMesh>` on the shared canvas | 40 KB |
-| `@rive-app/react-canvas` (~65 KB gz WASM) | Procedural 3D parol mascot *Tala* in R3F | 65 KB |
-| `recharts` (~90 KB gz) | Custom animated SVG + Motion charts | 90 KB |
-| `next-intl` (~15 KB gz) | Zero-dependency typed i18n (JSON dictionaries + cookie toggle) | 15 KB |
-| `@upstash/ratelimit` | Postgres `rate_limits` table + RPC | 0 KB + 1 fewer cloud service |
-| **Total saved** | | **~210 KB gz** |
+| `tsParticles` (~40 KB gz) | R3F `<Points>` / `<InstancedMesh>` on the shared canvas | −40 KB gz |
+| `@rive-app/react-canvas` (~65 KB gz WASM) | Procedural 3D parol mascot *Tala* in R3F | −65 KB gz |
+| `recharts` (~90 KB gz) | Custom animated SVG + Motion charts | −90 KB gz |
+| `next-intl` (~15 KB gz) | Zero-dependency typed i18n (`messages/en.json`, `messages/fil.json` + cookie toggle) | −15 KB gz |
+| `@upstash/ratelimit` | Postgres `rate_limits` table + `fn_check_rate_limit` RPC | 1 fewer cloud service |
+| **Cloudflare Turnstile** *(removed)* | High-entropy 1-time invite codes + Postgres rate limiting + DB unique constraints | Frictionless mobile UX for family guests; zero CAPTCHA failures |
+| **Total bundle saved** | | **~210 KB gz** |
 
 ---
 
@@ -451,7 +466,7 @@ flowchart TD
     F -- "Confirm" --> ON{"Online?"}
     ON -- "No" --> Q["Save draft offline\n'Waiting for signal...'"]
     Q -- "Back online" --> G
-    ON -- "Yes" --> G["Cloudflare Turnstile\n+ Server-side validation"]
+    ON -- "Yes" --> G["Postgres Rate Limit\n+ Zod Server Validation"]
     G --> H["fn_spin: Postgres atomic transaction\nServer selects prize"]
     H --> I["Wheel animates to server result\n6–8 second spin"]
     I --> J["Scene 5: Prize card reveal\nCinematic reveal + confetti + sound"]
@@ -496,7 +511,7 @@ The public Wall of Blessings (`/wall`) is a live, Realtime-powered list of all w
 - Prize tier name (and optionally the amount, depending on the event's `show_amounts` setting)
 - Time of spin
 
-New entries animate in with a gold shimmer sweep and a soft chime via Supabase Realtime's `public_wall` channel. The wall is accessible by anyone with the link; no invite code is required to *view* it.
+New entries appear live without manual refresh via a dual-layer Supabase Realtime architecture: zero-PII Realtime Broadcast pings (`stw-public-live-sync`, safe for anonymous guests without weakening RLS) trigger immediate Server Action refetches of `public_wall`, while authenticated admins also subscribe to `postgres_changes` across all 7 admin tables. The wall is accessible by anyone with the link; no invite code is required to *view* it.
 
 ### 6.4 Offline-Tolerant PWA
 
@@ -672,16 +687,14 @@ The render loop uses `frameloop="demand"` when idle (between scenes), and `frame
 ```mermaid
 sequenceDiagram
     participant G as Guest Browser
-    participant SA as Server Action (spin)
-    participant CF as Cloudflare Turnstile
+    participant SA as Server Action (submitAndSpinAction)
     participant RL as Postgres Rate Limiter
     participant DB as fn_spin() Transaction
 
-    G->>SA: { inviteSession, turnstileToken }
-    SA->>CF: Verify turnstile token
-    CF-->>SA: Valid / Invalid
-    SA->>RL: fn_check_rate_limit(ip, invite_id)
+    G->>SA: { inviteCode, displayName, gcashNumber, consentGiven }
+    SA->>RL: fn_check_rate_limit(hashed_ip, invite_code)
     RL-->>SA: Allowed / Rate-exceeded
+    SA->>SA: Zod schema validation + participant upsert
     SA->>DB: fn_spin(invite_id)
     DB->>DB: BEGIN TRANSACTION
     DB->>DB: SELECT invite FOR UPDATE
@@ -720,27 +733,27 @@ sequenceDiagram
 | Client picks prize | Server-only `fn_spin()` Postgres function; client only receives `segmentIndex` |
 | Spin twice with same invite | DB `UNIQUE(participant_id)` on `spins`; invite marked `used` in same transaction |
 | Spin twice with different names, same GCash | DB `UNIQUE(gcash_number, event_id)` on `participant_private` |
-| Bot farming invites | Cloudflare Turnstile on form submission + Postgres rate limiting per IP + invite code |
-| Leaked invite link used by strangers | High-entropy invite codes (≥40 bits), stored hashed, rate-limited redemption |
+| Bot / brute-force invite lookups | Postgres sliding-window rate limiting (`fn_check_rate_limit`) per hashed IP + invite code |
+| Leaked invite link used by strangers | High-entropy 10-char invite codes (~49.5 bits), stored SHA-256 hashed, rate-limited redemption |
 | Expired invite used | `invites.expires_at` checked in both page load AND inside `fn_spin()` |
 | Direct PostgREST API call to `fn_spin` | `REVOKE EXECUTE` on `fn_spin` and `fn_check_rate_limit` from `PUBLIC`, `anon`, and `authenticated` |
-| Session cookie theft | `httpOnly`, `Secure`, `SameSite=Lax`, short TTL (30min), invite-scoped |
+| Session cookie theft | `httpOnly`, `Secure`, `SameSite=Lax` admin cookies + Supabase Auth allowlist check on every admin Server Action |
 
 ### 8.4 Row-Level Security
 
-RLS is enabled on **every table**. The policy structure:
+RLS is enabled on **every table**. Verified live against Supabase (`anon` receives `42501` permission denied on all base tables):
 
-| Table | `anon` / `authenticated` | `service_role` |
+| Table / View | `anon` | Authenticated Admin (`is_admin()`) / `service_role` |
 |---|---|---|
-| `events` | `SELECT` on live events only | Full access |
-| `prizes` | `SELECT` on active prizes of live events | Full access |
-| `invites` | No access | Full access |
-| `participants` | No access | Full access |
-| `participant_private` | **No access** | Full access |
-| `spins` | No access | Full access |
-| `public_wall` (view) | `SELECT` | Full access |
-| `audit_log` | No access | Full access |
-| `analytics_events` | No access (insert via service role only) | Full access |
+| `events` | No access (`42501` — guests read via Server Actions) | Full access |
+| `prizes` | No access (`42501` — guests read via Server Actions) | Full access |
+| `invites` | No access (`42501`) | Full access |
+| `participants` | No access (`42501`) | Full access |
+| `participant_private` | **No access (`42501`)** | Admin / `service_role` only |
+| `spins` | No access (`42501`) | Full access |
+| `public_wall` (view) | `SELECT` (masked GCash, non-void only) | Full access |
+| `audit_log` | No access (`42501`) | Full access |
+| `analytics_events` | No access (`42501` — inserted via `service_role`) | Full access |
 
 Guests never interact with Supabase directly. All guest reads go through the `public_wall` view, and all guest writes go through Server Actions which use the `service_role` key (server-side only, never exposed to the client).
 
@@ -823,7 +836,7 @@ The 3D chunk is loaded with `next/dynamic({ ssr: false })` and begins pre-warmin
 - **`document.visibilitychange`** pauses all render loops and audio when the tab is backgrounded.
 - **Asset formats:** GLB with meshopt/Draco compression; textures in KTX2/Basis Universal (GPU-native compression, no decode step); audio in Opus (primary) + AAC (Safari fallback).
 - **Image optimization:** `next/image` for all raster images, with WebP/AVIF conversion and lazy loading.
-- **Font subsetting:** `next/font/google` loads only the required weights and `latin` subset for each font family.
+- **Webfont loading:** Google Fonts loaded via `<link rel="stylesheet">` with `display=swap` (replacing `next/font/google` to avoid a Next.js 15 loader regex crash on Vercel builds) and mapped to CSS custom properties in `src/styles/tokens.css`.
 - **Money arithmetic:** prize amounts are stored and computed as **integer pesos** (`amount_php: int`) to avoid floating-point precision errors. Display uses `Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })`.
 
 ---
@@ -880,12 +893,12 @@ flowchart LR
 
 | Variable | Environment | Purpose |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | All | Supabase project URL (safe to expose) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | All | Supabase anon key (safe to expose; RLS enforced) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server only | Bypasses RLS for Server Actions — **never sent to client** |
 | `NEXT_PUBLIC_APP_URL` | All | Canonical production URL |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | All | Cloudflare Turnstile site key (public) |
-| `TURNSTILE_SECRET_KEY` | Server only | Cloudflare Turnstile secret for server-side verification |
+| `NEXT_PUBLIC_SUPABASE_URL` | All | Supabase project URL (safe to expose) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` *(or `NEXT_PUBLIC_SUPABASE_ANON_KEY`)* | All | Supabase publishable/anon key (safe to expose; RLS enforced) |
+| `SUPABASE_SECRET_KEY` *(or `SUPABASE_SERVICE_ROLE_KEY`)* | Server only | Bypasses RLS for Server Actions — **never sent to client** |
+| `INVITE_SESSION_SECRET` | Server only | HMAC secret for local fallback admin session cookies |
+| `ADMIN_PASSCODE` | Server only | Optional local development fallback passcode when Supabase Auth is unconfigured |
 
 ### Database Migration Strategy
 
@@ -893,9 +906,10 @@ Migrations are managed as plain SQL files in `supabase/migrations/`, applied seq
 
 | Migration | Description |
 |---|---|
-| `0001_initial_schema.sql` | Base tables: events, prizes, invites, participants, participant_private, spins, admins, audit_log, analytics_events |
+| `0001_initial_schema.sql` | Base tables: events, prizes, invites, participants, participant_private, spins, admins, audit_log, analytics_events, rate_limits |
 | `0002_prize_outcomes_and_realtime.sql` | Added `reward_type`, fractional weights, `invites.code_hint`, Realtime publication on `public.spins`, admin analytics SQL views |
 | `0003_role_grants_and_rpc_hardening.sql` | Explicit role grants; revoked `EXECUTE` on security-definer RPCs from `PUBLIC`, `anon`, and `authenticated` |
+| `0004_realtime_admin_tables.sql` | Added `events`, `prizes`, `invites`, `participants`, `audit_log`, and `analytics_events` to `supabase_realtime` publication |
 
 > **Rule:** Applied migrations are **never edited**. All schema changes require a new numbered migration file.
 
@@ -1120,7 +1134,7 @@ spin-the-wheel/
 │  │  ├─ motion/                  # easings.ts, durations.ts, gsap.ts (plugin registration)
 │  │  ├─ perf/                    # quality-tier.tsx (PerformanceMonitor context)
 │  │  ├─ i18n/                    # context.tsx, useI18n hook
-│  │  └─ security/                # turnstile.ts, invite-code.ts
+│  │  └─ security/                # admin-session.ts, invite-code.ts, rate-limit.ts
 │  ├─ styles/
 │  │  └─ tokens.css               # CSS variable design tokens (all theme-able)
 │  └─ types/
@@ -1128,7 +1142,7 @@ spin-the-wheel/
 │  ├─ en.json                     # English UI strings
 │  └─ fil.json                    # Filipino UI strings
 ├─ supabase/
-│  ├─ migrations/                 # Sequential SQL migration files
+│  ├─ migrations/                 # Sequential SQL migration files (0001–0004)
 │  └─ seed.sql                    # Test/dev data seed
 └─ tests/
    ├─ unit/                       # Vitest unit tests
@@ -1137,11 +1151,11 @@ spin-the-wheel/
 
 ### Appendix B: Invite Code Specification
 
-- **Entropy:** ≥ 40 bits (e.g., 8 characters from an unambiguous 32-character alphabet)
-- **Alphabet:** `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (excludes `0/O`, `1/I/L` to prevent misreading)
-- **Format:** `XXXX-XXXX` (grouped with a hyphen for readability)
-- **Storage:** Only the bcrypt hash is stored in `invites.code_hash`. The plaintext is shown once to the admin and cannot be recovered — only regenerated.
-- **Rate limiting:** Redemption attempts are rate-limited per IP address via the Postgres rate limiter.
+- **Entropy:** ~49.5 bits (10 characters from an unambiguous 31-character alphabet, exceeding the ≥ 40-bit requirement)
+- **Alphabet:** `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (excludes `0/O`, `1/I/L` to prevent misreading)
+- **Format:** `XXXXX-XXXXX` (grouped with a hyphen for readability)
+- **Storage:** Only the pure TypeScript FIPS 180-4 SHA-256 hex digest is stored in `invites.code_hash` alongside a masked prefix hint (`K7QX-••••`) in `invites.code_hint`. Plaintext codes are never stored in Postgres.
+- **Rate limiting:** Redemption attempts are rate-limited per hashed IP address via `fn_check_rate_limit`.
 
 ### Appendix C: Offline Strategy Reference
 
@@ -1166,7 +1180,7 @@ spin-the-wheel/
 | Miss Dec 24 deadline | Med | High | MVP cut line on Dec 12; cinema is additive |
 | Low-end phones stutter | High | Med | Quality tiers, single canvas, reduced-res shaders, perf budget in CI |
 | Wrong GCash entered | Med | High | Confirm screen; admin can verify before sending |
-| Invite link leaked / shared | Med | Med | One-time codes; expiration; revoke; GCash uniqueness; Turnstile |
+| Invite link leaked / shared | Med | Med | One-time codes (~49.5 bits); expiration; revoke; GCash uniqueness; Postgres rate limiting |
 | Supabase free-tier project pauses | Med | High | Ping cron / check status before launch day |
 | iOS audio blocked | High | Low | Unlock audio on first user gesture ("Tap to begin" gate) |
 | Family drama over prize amounts | Med | Med 😅 | `show_amounts: false` toggle in event settings |
@@ -1177,4 +1191,4 @@ spin-the-wheel/
 
 ---
 
-*Document version: 1.0 · Last updated: November 30, 2026 · Author: Lou (Ninong)*
+*Document version: 1.1 · Last updated: December 1, 2026 · Author: Lou (Ninong)*

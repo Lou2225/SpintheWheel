@@ -10,7 +10,7 @@ declare const self: ServiceWorkerGlobalScope & {
 /**
  * Requests that must NEVER be cached or intercepted by the Service Worker (`GEMINI.md` §4 #13):
  * - `/admin/**`, `/auth/**`, `/s/**`, Server Actions (`next-action` / non-GET),
- *   Supabase API/Realtime requests, Turnstile verification calls, and local dev (`localhost`).
+ *   Supabase API/Realtime requests, and local dev (`localhost`).
  * Returning early with `stopImmediatePropagation()` lets the browser handle these natively
  * without Serwist throwing `no-response` rejections on network hiccups or dev restarts.
  */
@@ -31,7 +31,7 @@ function shouldBypassServiceWorker(request: Request, url: URL): boolean {
   ) {
     return true;
   }
-  if (url.hostname.endsWith(".supabase.co") || url.hostname === "challenges.cloudflare.com") {
+  if (url.hostname.endsWith(".supabase.co")) {
     return true;
   }
   return false;

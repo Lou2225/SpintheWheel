@@ -1,7 +1,6 @@
 import { signLocalAdminToken, verifyLocalAdminToken } from "@/lib/security/admin-session";
 import { maskInviteCode } from "@/lib/security/invite-code";
 import { checkInMemoryRateLimit, resetInMemoryRateLimits } from "@/lib/security/rate-limit";
-import { isTurnstileTestSecret, verifyTurnstileToken } from "@/lib/security/turnstile";
 import { isSupabaseConfigured, isSupabasePublicConfigured } from "@/lib/supabase/config";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -56,46 +55,5 @@ describe("Sliding-window rate limiter & invite masking", () => {
   it("reports Supabase as unconfigured when env vars are missing or placeholders", () => {
     expect(isSupabaseConfigured()).toBe(false);
     expect(isSupabasePublicConfigured()).toBe(false);
-  });
-});
-
-describe("Cloudflare Turnstile server verification", () => {
-  it("recognizes Cloudflare always-pass test secret and fails closed in production", async () => {
-    expect(isTurnstileTestSecret("1x0000000000000000000000000000000AA")).toBe(true);
-    expect(isTurnstileTestSecret("0x4AAAAAAreal-secret-key")).toBe(false);
-
-    const devPass = await verifyTurnstileToken("", {
-      secretOverride: "1x0000000000000000000000000000000AA",
-      nodeEnvOverride: "development",
-    });
-    expect(devPass.ok).toBe(true);
-
-    const prodFail = await verifyTurnstileToken("token", {
-      secretOverride: "1x0000000000000000000000000000000AA",
-      nodeEnvOverride: "production",
-    });
-    expect(prodFail.ok).toBe(false);
-  });
-
-  it("enforces token presence and verifies against siteverify when a real secret is configured", async () => {
-    const missingToken = await verifyTurnstileToken("", {
-      secretOverride: "0x4AAAAAAreal-secret-key",
-      nodeEnvOverride: "production",
-    });
-    expect(missingToken.ok).toBe(false);
-
-    const validResult = await verifyTurnstileToken("valid-cf-token", {
-      secretOverride: "0x4AAAAAAreal-secret-key",
-      nodeEnvOverride: "production",
-      fetchImpl: async () => new Response(JSON.stringify({ success: true }), { status: 200 }),
-    });
-    expect(validResult.ok).toBe(true);
-
-    const rejectedResult = await verifyTurnstileToken("bad-cf-token", {
-      secretOverride: "0x4AAAAAAreal-secret-key",
-      nodeEnvOverride: "production",
-      fetchImpl: async () => new Response(JSON.stringify({ success: false }), { status: 200 }),
-    });
-    expect(rejectedResult.ok).toBe(false);
   });
 });
