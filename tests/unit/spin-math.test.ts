@@ -134,5 +134,73 @@ describe("Spin Math & Stock Selection (src/lib/spin-math.ts)", () => {
       });
       expect(slots[landing.resolvedSegmentIndex]?.prize.id).toBe("p-20");
     });
+
+    it("prefers winningPrizeId over stale segmentIndex when prizes are reordered", () => {
+      const reorderedPrizes = [
+        { id: "p-500", wheelSlots: 1 },
+        { id: "p-20", wheelSlots: 2 },
+        { id: "p-100", wheelSlots: 1 },
+      ];
+      const slots = expandPrizesToWheelSlots(reorderedPrizes);
+      // Old segmentIndex was 0 (p-20 before reorder), now index 0 is p-500
+      const resolvedSlot = resolveVisualSlotIndexForPrize(slots, 0, 0.15, "p-20");
+      expect(slots[resolvedSlot]?.prize.id).toBe("p-20");
+    });
+  });
+
+  describe("selectWeightedPrize budget cap enforcement", () => {
+    it("excludes cash prizes that exceed remainingBudgetPhp while keeping fitting cash and non-cash prizes", () => {
+      const prizes = [
+        {
+          id: "p-1000",
+          segmentIndex: 0,
+          weight: 50,
+          stockRemaining: 1,
+          isActive: true,
+          amountPhp: 1000,
+          rewardType: "cash" as const,
+        },
+        {
+          id: "p-100",
+          segmentIndex: 1,
+          weight: 25,
+          stockRemaining: 5,
+          isActive: true,
+          amountPhp: 100,
+          rewardType: "cash" as const,
+        },
+        {
+          id: "p-try",
+          segmentIndex: 2,
+          weight: 25,
+          stockRemaining: null,
+          isActive: true,
+          amountPhp: 0,
+          rewardType: "try_again" as const,
+        },
+      ];
+
+      // With ₱420 remaining budget, ₱1,000 must never be picked even at randomUnit = 0
+      const pickLow = selectWeightedPrize(prizes, 0, 420);
+      expect(pickLow.id).toBe("p-100");
+
+      const pickHigh = selectWeightedPrize(prizes, 0.99, 420);
+      expect(pickHigh.id).toBe("p-try");
+    });
+
+    it("throws NO_PRIZES_IN_STOCK when remaining budget is 0 and only cash prizes exist", () => {
+      const cashOnly = [
+        {
+          id: "p-100",
+          segmentIndex: 0,
+          weight: 100,
+          stockRemaining: 5,
+          isActive: true,
+          amountPhp: 100,
+          rewardType: "cash" as const,
+        },
+      ];
+      expect(() => selectWeightedPrize(cashOnly, 0.5, 0)).toThrow("NO_PRIZES_IN_STOCK");
+    });
   });
 });

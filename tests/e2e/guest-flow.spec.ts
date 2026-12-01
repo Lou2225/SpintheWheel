@@ -9,6 +9,12 @@ test.describe("Guest invite gate, validation, privacy & Winners Board E2E", () =
     await page.goto("/", { waitUntil: "load" });
     await page.waitForTimeout(500);
 
+    // Dismiss the interactive GuestPreloader ("Tap to begin") if shown
+    const tapToBeginBtn = page.getByRole("button", { name: /tap to begin/i });
+    if (await tapToBeginBtn.isVisible({ timeout: 4_000 }).catch(() => false)) {
+      await tapToBeginBtn.click();
+    }
+
     // Submit empty code -> shows inline validation error
     const codeInput = page.locator("#guest-invite-code-input");
     await expect(codeInput).toBeVisible();

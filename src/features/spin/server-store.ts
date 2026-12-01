@@ -86,6 +86,7 @@ export type InviteAccessState =
       nicknameHint: string;
       recordedSpin: {
         entry: PublicWallEntry;
+        prizeId?: string;
         segmentIndex: number;
         landingJitter: number;
         idempotentReplay: true;
@@ -614,6 +615,7 @@ export function resolveInviteAccess(rawCode: string, nowMs = Date.now()): Invite
           prizeColor: existingParticipant.prizeColor,
           spunAtIso: existingParticipant.spunAtIso,
         },
+        prizeId: existingParticipant.prizeId,
         segmentIndex: existingParticipant.segmentIndex,
         landingJitter: existingParticipant.landingJitter,
         idempotentReplay: true,
@@ -651,6 +653,7 @@ export function executeServerAuthoritativeSpin(params: {
       ok: true;
       data: {
         entry: PublicWallEntry;
+        prizeId?: string;
         segmentIndex: number;
         landingJitter: number;
         idempotentReplay: boolean;
@@ -713,6 +716,7 @@ export function executeServerAuthoritativeSpin(params: {
           prizeColor: existingByInvite.prizeColor,
           spunAtIso: existingByInvite.spunAtIso,
         },
+        prizeId: existingByInvite.prizeId,
         segmentIndex: existingByInvite.segmentIndex,
         landingJitter: existingByInvite.landingJitter,
         idempotentReplay: true,
@@ -741,11 +745,23 @@ export function executeServerAuthoritativeSpin(params: {
     return { ok: false, error: "At least 2 active prizes are required on the wheel." };
   }
 
+  const spentCashPhp = participantRecords
+    .filter((p) => p.payoutStatus !== "void" && (p.rewardType ?? "cash") === "cash")
+    .reduce((sum, p) => sum + p.amountPhp, 0);
+  const remainingBudgetPhp =
+    currentEventConfig.budgetCapPhp > 0
+      ? Math.max(0, currentEventConfig.budgetCapPhp - spentCashPhp)
+      : null;
+
   let pickedBase: WeightedPrizeCandidate;
   try {
-    pickedBase = selectWeightedPrize(activePrizes, Math.random());
+    pickedBase = selectWeightedPrize(activePrizes, Math.random(), remainingBudgetPhp);
   } catch {
-    return { ok: false, error: "All prizes for this event are currently out of stock." };
+    return {
+      ok: false,
+      error:
+        "All prizes for this event are currently out of stock or the budget cap has been reached.",
+    };
   }
 
   const pickedPrize = activePrizes.find((p) => p.id === pickedBase.id) ?? activePrizes[0];
@@ -779,6 +795,7 @@ export function executeServerAuthoritativeSpin(params: {
           prizeColor: pickedPrize.color,
           spunAtIso: nowIso,
         },
+        prizeId: pickedPrize.id,
         segmentIndex: pickedPrize.segmentIndex,
         landingJitter,
         idempotentReplay: false,
@@ -853,6 +870,7 @@ export function executeServerAuthoritativeSpin(params: {
         prizeColor: pickedPrize.color,
         spunAtIso: nowIso,
       },
+      prizeId: pickedPrize.id,
       segmentIndex: pickedPrize.segmentIndex,
       landingJitter,
       idempotentReplay: false,
@@ -1135,10 +1153,15 @@ export function updateAdminParticipantPayout(params: {
   payoutRef?: string;
 }): AdminParticipantRecord | null {
   let updated: AdminParticipantRecord | null = null;
+  let previousStatus: PayoutStatus | null = null;
+  let prizeIdToAdjust: string | null = null;
+
   participantRecords = participantRecords.map((part) => {
     if (part.spinId !== params.spinId) {
       return part;
     }
+    previousStatus = part.payoutStatus;
+    prizeIdToAdjust = part.prizeId;
     updated = {
       ...part,
       payoutStatus: params.payoutStatus,
@@ -1148,7 +1171,25 @@ export function updateAdminParticipantPayout(params: {
     return updated;
   });
 
-  if (updated) {
+  if (updated && prizeIdToAdjust && previousStatus !== null) {
+    const transitioningToVoid = previousStatus !== "void" && params.payoutStatus === "void";
+    const transitioningFromVoid = previousStatus === "void" && params.payoutStatus !== "void";
+    if (transitioningToVoid || transitioningFromVoid) {
+      const delta = transitioningToVoid ? 1 : -1;
+      currentPrizes = currentPrizes.map((p) => {
+        if (p.id !== prizeIdToAdjust || p.stockRemaining === null) {
+          return p;
+        }
+        const nextRemaining = Math.max(
+          0,
+          p.stockTotal !== null
+            ? Math.min(p.stockTotal, p.stockRemaining + delta)
+            : p.stockRemaining + delta,
+        );
+        return { ...p, stockRemaining: nextRemaining };
+      });
+    }
+
     const rec = updated as AdminParticipantRecord;
     appendAuditLog(
       `payout_${params.payoutStatus}`,

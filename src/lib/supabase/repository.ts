@@ -628,6 +628,7 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
             prizeColor: prizeRow?.color ?? "#E5B84B",
             spunAtIso: spinRow.spun_at,
           },
+          prizeId: spinRow.prize_id,
           segmentIndex: spinRow.segment_index,
           landingJitter: Number(spinRow.landing_jitter) || 0,
           idempotentReplay: true,
@@ -683,6 +684,7 @@ export async function repoExecuteSpin(params: {
       ok: true;
       data: {
         entry: PublicWallEntry;
+        prizeId?: string;
         segmentIndex: number;
         landingJitter: number;
         idempotentReplay: boolean;
@@ -712,6 +714,10 @@ export async function repoExecuteSpin(params: {
     return { ok: false, error: "This invite code was not found. Please check your link." };
   }
 
+  if (inviteData.status === "revoked") {
+    return { ok: false, error: "This invite link has been revoked." };
+  }
+
   const eventRow = await fetchActiveEventRow(service, inviteData.event_id);
   if (!eventRow) {
     return { ok: false, error: "No active event is currently configured." };
@@ -727,8 +733,20 @@ export async function repoExecuteSpin(params: {
     .eq("invite_id", inviteData.id)
     .maybeSingle();
 
+  // Pre-validate expiry/status BEFORE inserting a brand-new participant so failed spins never orphan GCash rows
+  if (!existingParticipant) {
+    const effectiveExpiry = inviteData.expires_at ?? eventRow.ends_at;
+    if (effectiveExpiry && Date.now() >= new Date(effectiveExpiry).getTime()) {
+      return { ok: false, error: "This invite link has expired." };
+    }
+    if (inviteData.status === "used") {
+      return { ok: false, error: "This invite link has already been used." };
+    }
+  }
+
   let displayName = existingParticipant?.display_name ?? params.displayName;
   let gcashMasked = existingParticipant?.gcash_masked ?? masked;
+  let createdParticipantId: string | null = null;
 
   if (!existingParticipant) {
     const { data: insertedParticipant, error: partErr } = await service
@@ -767,6 +785,7 @@ export async function repoExecuteSpin(params: {
       return { ok: false, error: "Unable to verify GCash number. Please try again." };
     }
 
+    createdParticipantId = insertedParticipant.id;
     displayName = insertedParticipant.display_name;
     gcashMasked = insertedParticipant.gcash_masked;
   }
@@ -777,6 +796,10 @@ export async function repoExecuteSpin(params: {
   });
 
   if (rpcErr || !rpcData) {
+    // Clean up newly-created participant row if `fn_spin` rejected (e.g. out of stock / budget cap / race)
+    if (createdParticipantId) {
+      await service.from("participants").delete().eq("id", createdParticipantId);
+    }
     return { ok: false, error: mapSpinErrorMessage(rpcErr?.message ?? "") };
   }
 
@@ -795,6 +818,7 @@ export async function repoExecuteSpin(params: {
         prizeColor: spin.prizeColor,
         spunAtIso: spin.spunAtIso ?? new Date().toISOString(),
       },
+      prizeId: spin.prizeId,
       segmentIndex: spin.segmentIndex,
       landingJitter: Number(spin.landingJitter) || 0,
       idempotentReplay: Boolean(spin.idempotentReplay),
@@ -1727,6 +1751,16 @@ export async function repoUpdateAdminParticipantPayout(
     return updateAdminParticipantPayout(params);
   }
 
+  const { data: existingSpin } = await service
+    .from("spins")
+    .select("id, event_id, prize_id, payout_status")
+    .eq("id", params.spinId)
+    .maybeSingle();
+
+  if (!existingSpin) {
+    return null;
+  }
+
   const patch: Record<string, unknown> = {
     payout_status: params.payoutStatus,
   };
@@ -1748,6 +1782,29 @@ export async function repoUpdateAdminParticipantPayout(
     return null;
   }
 
+  // Restore finite prize stock when voiding a spin (or re-decrement if un-voiding)
+  const prevStatus = existingSpin.payout_status as PayoutStatus;
+  const transitioningToVoid = prevStatus !== "void" && params.payoutStatus === "void";
+  const transitioningFromVoid = prevStatus === "void" && params.payoutStatus !== "void";
+  if ((transitioningToVoid || transitioningFromVoid) && existingSpin.prize_id) {
+    const { data: prizeRow } = await service
+      .from("prizes")
+      .select("id, stock_total, stock_remaining")
+      .eq("id", existingSpin.prize_id)
+      .maybeSingle();
+
+    if (prizeRow && prizeRow.stock_remaining !== null) {
+      const delta = transitioningToVoid ? 1 : -1;
+      const nextRemaining = Math.max(
+        0,
+        prizeRow.stock_total !== null
+          ? Math.min(Number(prizeRow.stock_total), Number(prizeRow.stock_remaining) + delta)
+          : Number(prizeRow.stock_remaining) + delta,
+      );
+      await service.from("prizes").update({ stock_remaining: nextRemaining }).eq("id", prizeRow.id);
+    }
+  }
+
   const snap = await repoGetAdminDashboardSnapshot(updatedSpin.event_id);
   const matched = snap.participants.find((p) => p.spinId === params.spinId) ?? null;
 
@@ -1767,13 +1824,19 @@ export async function repoUpdateAdminParticipantPayout(
 export async function repoEditAdminParticipantDetails(
   params: { spinId: string; displayName: string; gcashNumberFull: string },
   actorId: string | null,
-): Promise<AdminParticipantRecord | null> {
+): Promise<{ ok: true; data: AdminParticipantRecord } | { ok: false; error: string }> {
   if (!isSupabaseConfigured()) {
-    return editAdminParticipantDetails(params);
+    const localUpdated = editAdminParticipantDetails(params);
+    return localUpdated
+      ? { ok: true, data: localUpdated }
+      : { ok: false, error: "Participant record not found." };
   }
   const service = createSupabaseServiceClient();
   if (!service) {
-    return editAdminParticipantDetails(params);
+    const localUpdated = editAdminParticipantDetails(params);
+    return localUpdated
+      ? { ok: true, data: localUpdated }
+      : { ok: false, error: "Participant record not found." };
   }
 
   const { data: spinRow } = await service
@@ -1783,22 +1846,37 @@ export async function repoEditAdminParticipantDetails(
     .maybeSingle();
 
   if (!spinRow) {
-    return null;
+    return { ok: false, error: "Participant record not found." };
   }
 
   const normalized = normalizeGcash(params.gcashNumberFull);
   const masked = maskGcash(normalized);
   const cleanName = params.displayName.trim();
 
-  await service
+  // Update `participant_private` FIRST so UNIQUE(event_id, gcash_number) rejects collisions before mutating public masked number
+  const { error: privErr } = await service
+    .from("participant_private")
+    .update({ gcash_number: normalized })
+    .eq("participant_id", spinRow.participant_id);
+
+  if (privErr) {
+    if (privErr.code === "23505") {
+      return {
+        ok: false,
+        error: "This GCash number is already registered to another participant in this event.",
+      };
+    }
+    return { ok: false, error: "Unable to update participant GCash number. Please try again." };
+  }
+
+  const { error: partErr } = await service
     .from("participants")
     .update({ display_name: cleanName, gcash_masked: masked })
     .eq("id", spinRow.participant_id);
 
-  await service
-    .from("participant_private")
-    .update({ gcash_number: normalized })
-    .eq("participant_id", spinRow.participant_id);
+  if (partErr) {
+    return { ok: false, error: "Unable to update participant display details. Please try again." };
+  }
 
   // Never log full GCash numbers in audit logs (`GEMINI.md` §4 #4)
   await writeAuditLog(
@@ -1810,5 +1888,8 @@ export async function repoEditAdminParticipantDetails(
   );
 
   const snap = await repoGetAdminDashboardSnapshot(spinRow.event_id);
-  return snap.participants.find((p) => p.spinId === params.spinId) ?? null;
+  const matched = snap.participants.find((p) => p.spinId === params.spinId);
+  return matched
+    ? { ok: true, data: matched }
+    : { ok: false, error: "Participant record not found." };
 }

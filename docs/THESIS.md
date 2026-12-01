@@ -910,6 +910,7 @@ Migrations are managed as plain SQL files in `supabase/migrations/`, applied seq
 | `0002_prize_outcomes_and_realtime.sql` | Added `reward_type`, fractional weights, `invites.code_hint`, Realtime publication on `public.spins`, admin analytics SQL views |
 | `0003_role_grants_and_rpc_hardening.sql` | Explicit role grants; revoked `EXECUTE` on security-definer RPCs from `PUBLIC`, `anon`, and `authenticated` |
 | `0004_realtime_admin_tables.sql` | Added `events`, `prizes`, `invites`, `participants`, `audit_log`, and `analytics_events` to `supabase_realtime` publication |
+| `0005_fn_spin_budget_cap.sql` | Enforced `events.budget_cap_php` atomically inside `fn_spin()` with `events FOR UPDATE` serialization lock |
 
 > **Rule:** Applied migrations are **never edited**. All schema changes require a new numbered migration file.
 

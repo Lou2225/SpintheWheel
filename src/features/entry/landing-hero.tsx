@@ -438,6 +438,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
         } else if (resolvedStep === "reveal" && parsedSession.spinResult) {
           setIsPrizeModalOpen(true);
           restoreLandedSpinTarget({
+            prizeId: parsedSession.spinResult.prizeId,
             segmentIndex: parsedSession.spinResult.segmentIndex,
             landingJitter: parsedSession.spinResult.landingJitter,
           });
@@ -493,6 +494,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
           setStep("reveal");
           setIsPrizeModalOpen(true);
           restoreLandedSpinTarget({
+            prizeId: access.recordedSpin.prizeId,
             segmentIndex: access.recordedSpin.segmentIndex,
             landingJitter: access.recordedSpin.landingJitter,
           });
@@ -755,6 +757,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     broadcastLiveSync("admin");
 
     triggerWheelSpin({
+      prizeId: response.data.prizeId,
       segmentIndex: response.data.segmentIndex,
       landingJitter: response.data.landingJitter,
       onSpinComplete: () => {

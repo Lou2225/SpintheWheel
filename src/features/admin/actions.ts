@@ -573,7 +573,7 @@ export async function editAdminParticipantAction(payload: {
       error: "Please enter a valid 11-digit Philippine GCash number starting with 09.",
     };
   }
-  const updated = await repoEditAdminParticipantDetails(
+  return repoEditAdminParticipantDetails(
     {
       spinId: payload.spinId,
       displayName: nameParsed.data,
@@ -581,8 +581,4 @@ export async function editAdminParticipantAction(payload: {
     },
     auth.actorId,
   );
-  if (!updated) {
-    return { ok: false, error: "Participant record not found." };
-  }
-  return { ok: true, data: updated };
 }

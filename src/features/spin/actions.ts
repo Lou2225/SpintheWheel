@@ -19,6 +19,7 @@ import { guestEntrySchema } from "@/lib/validation/entry";
 
 export interface SpinActionSuccess {
   entry: PublicWallEntry;
+  prizeId?: string;
   segmentIndex: number;
   landingJitter: number;
   idempotentReplay: boolean;

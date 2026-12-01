@@ -254,6 +254,7 @@ export function resolveTimeOfDayPhase(hour = new Date().getHours()): TimeOfDayPh
 const AUTO_COLOR_CYCLE_MS = 14_000;
 
 export interface ActiveSpinTarget {
+  prizeId?: string;
   segmentIndex: number;
   landingJitter: number;
   onSpinComplete?: () => void;

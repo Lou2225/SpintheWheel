@@ -227,8 +227,17 @@ const FLOATING_GEM_SPECS: readonly FloatingGemSpec[] = [
  * - Time-of-Day adaptive ambient & rim lighting
  */
 export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
-  const { mode, skyPalette, accentHex, transitionBurstId, spinTarget, activePrizes, setMode } =
-    useStageDirector();
+  const {
+    mode,
+    skyPalette,
+    accentHex,
+    transitionBurstId,
+    spinTarget,
+    activePrizes,
+    eventConfig,
+    setMode,
+  } = useStageDirector();
+  const showAmounts = eventConfig?.settings.showAmounts ?? true;
   const { size } = useThree();
   const isDesktop = size.width >= 1024;
   const aspect = size.height > 0 ? size.width / size.height : 1;
@@ -310,13 +319,17 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
             ? "NEXT TIME"
             : rType === "item"
               ? prize.label.en.toUpperCase()
-              : formatPesos(prize.amountPhp);
+              : showAmounts
+                ? formatPesos(prize.amountPhp)
+                : prize.tierName.en.toUpperCase();
       const tierText =
         rType === "try_again"
           ? "FREE RE-SPIN"
           : rType === "no_prize"
             ? "BETTER LUCK"
-            : prize.tierName.en;
+            : rType === "cash" && !showAmounts
+              ? "MYSTERY PRIZE"
+              : prize.tierName.en;
 
       return createSegmentLabelTexture({
         amountText,
@@ -324,7 +337,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         accentColor: prize.color,
       });
     });
-  }, [visualSlots]);
+  }, [visualSlots, showAmounts]);
 
   useEffect(() => {
     return () => {
@@ -340,6 +353,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         visualSlots,
         spinTarget.segmentIndex,
         spinTarget.landingJitter,
+        spinTarget.prizeId,
       );
       const landing = computeDeterministicLanding({
         segmentIndex: targetVisualIndex,
@@ -372,6 +386,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         visualSlots,
         spinTarget.segmentIndex,
         spinTarget.landingJitter,
+        spinTarget.prizeId,
       );
       const landing = computeDeterministicLanding({
         segmentIndex: targetVisualIndex,
@@ -411,7 +426,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       const bt = Math.min(1, burst.elapsedSec / burst.durationSec);
 
       const easeBackOut = 1 + 1.7 * (bt - 1) ** 3 + 0.7 * (bt - 1) ** 2;
-      arrivalSpinRad = easeBackOut * Math.PI * 4;
+      arrivalSpinRad = -easeBackOut * Math.PI * 4;
 
       if (mode === "entering") {
         arrivalZoomZ = (1 - Math.min(1, bt * 1.25)) * -3.8;
@@ -626,7 +641,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       );
       if (currentSegment !== spin.lastTickSegment && t > 0.09) {
         spin.lastTickSegment = currentSegment;
-        spin.flapperKick = 0.62;
+        spin.flapperKick = -0.62;
         playPegTick(1 - t);
       }
 

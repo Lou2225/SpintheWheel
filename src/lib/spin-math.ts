@@ -77,26 +77,49 @@ export interface WeightedPrizeCandidate {
   /** `null` means unlimited consolation stock */
   stockRemaining: number | null;
   isActive: boolean;
+  /** Optional cash amount (integer pesos) used when `remainingBudgetPhp` is enforced */
+  amountPhp?: number;
+  /** Optional outcome kind (`cash` | `item` | `try_again` | `no_prize`) */
+  rewardType?: "cash" | "item" | "try_again" | "no_prize";
 }
 
 /**
- * Pure reference implementation of weighted prize selection among eligible in-stock prizes.
- * Mirrors the server-side `fn_spin()` Postgres logic for unit testing stock exhaustion and weights.
+ * Pure reference implementation of weighted prize selection among eligible in-stock
+ * and budget-eligible prizes. Mirrors the server-side `fn_spin()` Postgres logic.
  *
  * @param prizes List of event prizes
  * @param randomUnit Uniform random float in `[0, 1)`
+ * @param remainingBudgetPhp Optional remaining cash budget in pesos (`null`/`undefined` = uncapped)
  */
 export function selectWeightedPrize(
   prizes: readonly WeightedPrizeCandidate[],
   randomUnit: number,
+  remainingBudgetPhp?: number | null,
 ): WeightedPrizeCandidate {
   if (randomUnit < 0 || randomUnit >= 1 || Number.isNaN(randomUnit)) {
     throw new Error("randomUnit must be in [0, 1)");
   }
 
-  const eligible = prizes.filter(
-    (p) => p.isActive && p.weight > 0 && (p.stockRemaining === null || p.stockRemaining > 0),
-  );
+  const enforceBudget =
+    remainingBudgetPhp !== undefined &&
+    remainingBudgetPhp !== null &&
+    Number.isFinite(remainingBudgetPhp);
+
+  const eligible = prizes.filter((p) => {
+    if (!p.isActive || p.weight <= 0) {
+      return false;
+    }
+    if (p.stockRemaining !== null && p.stockRemaining <= 0) {
+      return false;
+    }
+    if (enforceBudget) {
+      const rType = p.rewardType ?? "cash";
+      if (rType === "cash" && (p.amountPhp ?? 0) > remainingBudgetPhp) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   if (eligible.length === 0) {
     throw new Error("NO_PRIZES_IN_STOCK");
