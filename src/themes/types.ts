@@ -45,6 +45,12 @@ export interface ThemePreset {
     diorama: DioramaStyle;
     particleBehavior: ParticleBehavior;
     dynamicTimeOfDay: boolean;
+    /** Optional high-detail wheel-less painted scenery WebP rendered inside the WebGL canvas */
+    backdropImage?: string;
+    /** Normalized horizontal center `[0..1]` of the painted pedestal for responsive framing */
+    pedestalFocusX?: number;
+    /** Normalized vertical pedestal glow position `[0..1]` from bottom in GLSL UV space */
+    pedestalFocusY?: number;
     skyInnerHex: string;
     skyMidHex: string;
     skyOuterHex: string;

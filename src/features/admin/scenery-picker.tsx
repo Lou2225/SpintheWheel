@@ -2,6 +2,7 @@
 
 import { BUILT_IN_SCENERY_PRESETS, type BuiltInSceneryId, type ThemePreset } from "@/themes";
 import { Check, Droplets, ExternalLink, Flame, Gift, Sparkles, Trees, Wand2 } from "lucide-react";
+import Image from "next/image";
 
 interface SceneryPickerProps {
   value: BuiltInSceneryId;
@@ -48,22 +49,38 @@ function SceneryPreviewCard({
           : "border-white/10 bg-white/[0.025] hover:border-white/25 hover:bg-white/[0.045]"
       }`}
     >
-      {/* Atmospheric Sky + Floating Wheel & Pedestal Silhouette Preview */}
+      {/* Detailed Scenery Artwork Preview (or Dynamic Sky Gradient for Studio Classic) */}
       <div
-        className="relative flex h-24 w-full items-center justify-between overflow-hidden px-4"
+        className="relative flex h-28 w-full items-end justify-between overflow-hidden p-3"
         style={{ background: gradientBg }}
       >
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: `radial-gradient(circle at 30% 50%, ${scenery.spotlightHex}38 0%, transparent 65%)`,
-          }}
-        />
-
-        {/* Mini Stylized Floating Wheel + Diorama Pedestal Icon */}
-        <div className="relative z-10 flex items-center gap-3">
+        {scenery.backdropImage ? (
+          <>
+            <Image
+              src={scenery.backdropImage}
+              alt={preset.displayName}
+              fill
+              sizes="(max-width: 768px) 100vw, 320px"
+              className="object-cover object-left transition-transform duration-500 group-hover:scale-105"
+            />
+            <div
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/15"
+              aria-hidden="true"
+            />
+          </>
+        ) : (
           <div
-            className="flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-lg transition-transform duration-300 group-hover:scale-105"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: `radial-gradient(circle at 30% 50%, ${scenery.spotlightHex}38 0%, transparent 65%)`,
+            }}
+          />
+        )}
+
+        {/* Architecture Badge + Stylized Icon */}
+        <div className="relative z-10 flex items-center gap-2.5">
+          <div
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 shadow-lg backdrop-blur-sm transition-transform duration-300 group-hover:scale-105"
             style={{
               borderColor: wheelMaterials.bezelHex,
               backgroundColor: `${wheelMaterials.backingPlateHex}CC`,
@@ -73,11 +90,9 @@ function SceneryPreviewCard({
           >
             <SceneryIcon id={preset.id} />
           </div>
-          <div>
-            <span className="inline-flex items-center rounded-full border border-white/20 bg-black/35 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/90 backdrop-blur-sm">
-              {scenery.architectureLabel}
-            </span>
-          </div>
+          <span className="inline-flex items-center rounded-full border border-white/25 bg-black/50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur-md">
+            {scenery.architectureLabel}
+          </span>
         </div>
 
         {/* Selected Checkmark Pill */}

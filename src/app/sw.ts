@@ -53,7 +53,7 @@ const runtimeCaching: RuntimeCaching[] = [
     handler: new NetworkOnly(),
   },
   {
-    matcher: ({ url }) => /\.(?:glb|gltf|ktx2|opus|aac|mp3|wav|woff2)$/i.test(url.pathname),
+    matcher: ({ url }) => /\.(?:glb|gltf|ktx2|webp|opus|aac|mp3|wav|woff2)$/i.test(url.pathname),
     handler: new CacheFirst({
       cacheName: "stw-media-assets-v1",
     }),

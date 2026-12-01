@@ -242,10 +242,17 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
   const isDesktop = size.width >= 1024;
   const aspect = size.height > 0 ? size.width / size.height : 1;
   const showStudioGems = theme.scenery.diorama === "studio";
+  const hasPaintedBackdrop = Boolean(theme.scenery.backdropImage);
 
-  // Responsive wheel scale so narrow mobile viewports (aspect ~0.45 on 360x800)
-  // show the entire wheel + top pointer with generous side margins!
-  const mobileResponsiveScale = isDesktop ? 1 : Math.max(0.56, Math.min(0.86, aspect * 1.36));
+  // Responsive wheel scale:
+  // - On desktop with painted backdrop, scale slightly to 0.86 so the wheel floats harmoniously
+  //   above the painted pedestal/well/altar without hiding surrounding arches or landmarks.
+  // - On narrow mobile viewports (aspect ~0.45 on 360x800), keep generous side margins.
+  const mobileResponsiveScale = isDesktop
+    ? hasPaintedBackdrop
+      ? 0.86
+      : 1
+    : Math.max(0.56, Math.min(0.84, aspect * 1.34));
 
   const wheelGroupRef = useRef<Group | null>(null);
   const wheelRotorRef = useRef<Group | null>(null);
@@ -454,34 +461,52 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
     let targetCamX = 0;
     let targetCamY = 0;
     let targetCamZ = isDesktop ? 5.15 : 5.45;
-    let targetWheelX = isDesktop ? -1.25 : 0;
-    let targetWheelY = isDesktop ? 0.04 : 0.08;
-    let targetWheelRotY = (isDesktop ? 0.28 : 0) + mx * 0.5;
-    let targetWheelRotX = -my * 0.32;
+    let targetWheelX = isDesktop ? (hasPaintedBackdrop ? -1.16 : -1.25) : 0;
+    let targetWheelY = isDesktop
+      ? hasPaintedBackdrop
+        ? 0.34
+        : 0.04
+      : hasPaintedBackdrop
+        ? 0.24
+        : 0.08;
+    let targetWheelRotY = (isDesktop ? 0.24 : 0) + mx * 0.45;
+    let targetWheelRotX = -my * 0.3;
 
     if (mode === "confirm") {
-      targetWheelX = isDesktop ? -1.32 : 0.14;
-      targetWheelRotY = (isDesktop ? 0.36 : -0.22) + mx * 0.45;
+      targetWheelX = isDesktop ? (hasPaintedBackdrop ? -1.22 : -1.32) : 0.14;
+      targetWheelRotY = (isDesktop ? 0.32 : -0.22) + mx * 0.42;
     } else if (mode === "wall") {
-      targetWheelX = isDesktop ? -1.45 : -0.35;
-      targetWheelRotY = 0.38 + mx * 0.4;
+      targetWheelX = isDesktop ? (hasPaintedBackdrop ? -1.34 : -1.45) : -0.35;
+      targetWheelRotY = 0.36 + mx * 0.38;
     } else if (mode === "entering" || mode === "ready") {
       targetCamZ = isDesktop ? 4.85 : 5.2;
       targetWheelX = isDesktop ? -1.08 : 0;
-      targetWheelY = isDesktop ? 0.06 : 0.2;
-      targetWheelRotY = (isDesktop ? 0.22 : 0) + mx * 0.45;
+      targetWheelY = isDesktop
+        ? hasPaintedBackdrop
+          ? 0.32
+          : 0.06
+        : hasPaintedBackdrop
+          ? 0.28
+          : 0.2;
+      targetWheelRotY = (isDesktop ? 0.2 : 0) + mx * 0.42;
     } else if (mode === "spinning") {
       const t = Math.min(1, spin.elapsedSec / spin.durationSec);
       targetWheelX = isDesktop ? -1.08 : 0;
-      targetWheelY = isDesktop ? 0.06 : 0.2;
+      targetWheelY = isDesktop
+        ? hasPaintedBackdrop
+          ? 0.32
+          : 0.06
+        : hasPaintedBackdrop
+          ? 0.28
+          : 0.2;
       if (t < 0.09) {
         targetCamZ = isDesktop ? 4.65 : 5.0;
         targetWheelRotX = -0.06 - my * 0.18;
       } else if (t < 0.55) {
         targetCamZ = isDesktop ? 4.9 : 5.25;
-        targetWheelRotY = (isDesktop ? 0.22 : 0) + Math.sin(elapsed * 1.8) * 0.08 + mx * 0.3;
+        targetWheelRotY = (isDesktop ? 0.2 : 0) + Math.sin(elapsed * 1.8) * 0.08 + mx * 0.3;
       } else {
-        targetCamY = isDesktop ? -0.18 : -0.08;
+        targetCamY = isDesktop ? -0.14 : -0.08;
         targetCamZ = isDesktop ? 4.48 : 4.95;
         targetWheelRotX = -0.08;
       }
@@ -490,8 +515,14 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
       targetCamY = 0.06;
       targetCamZ = isDesktop ? 4.42 : 4.9;
       targetWheelX = isDesktop ? -1.08 : 0;
-      targetWheelY = isDesktop ? 0.06 : 0.24;
-      targetWheelRotY = (isDesktop ? 0.2 : 0) + mx * 0.4;
+      targetWheelY = isDesktop
+        ? hasPaintedBackdrop
+          ? 0.32
+          : 0.06
+        : hasPaintedBackdrop
+          ? 0.3
+          : 0.24;
+      targetWheelRotY = (isDesktop ? 0.18 : 0) + mx * 0.38;
     }
 
     const lerpSpeed = Math.min(1, delta * 5.2);

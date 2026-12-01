@@ -57,4 +57,17 @@ describe("Built-in 3D Guest Stage Sceneries", () => {
     expect(parseThemeOverrides({ accentGold: "not-a-hex" })).toEqual({});
     expect(parseThemeOverrides(null)).toEqual({});
   });
+
+  it("configures high-detail WebP backdrop artwork and pedestal focus for all 5 themed sceneries", () => {
+    const themed = BUILT_IN_SCENERY_PRESETS.filter((p) => p.id !== "studio-default");
+    expect(themed).toHaveLength(5);
+    for (const preset of themed) {
+      expect(preset.scenery.backdropImage).toBe(`/sceneries/${preset.id}.webp`);
+      expect(preset.scenery.pedestalFocusX).toBeGreaterThan(0.2);
+      expect(preset.scenery.pedestalFocusX).toBeLessThan(0.5);
+      expect(preset.scenery.pedestalFocusY).toBeGreaterThan(0.15);
+      expect(preset.scenery.pedestalFocusY).toBeLessThan(0.5);
+    }
+    expect(STUDIO_DEFAULT_THEME.scenery.backdropImage).toBeUndefined();
+  });
 });
