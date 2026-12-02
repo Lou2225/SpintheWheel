@@ -350,8 +350,11 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
     return () => window.clearTimeout(timer);
   }, [guardianName, dirtyFields.guardianName, fieldErrors.guardianName, validateSingleField]);
 
-  const refreshWallEntries = useCallback(async () => {
-    const res = await fetchPublicWallAction();
+  const activeEventIdRef = useRef<string | undefined>(undefined);
+  activeEventIdRef.current = eventConfig?.id;
+
+  const refreshWallEntries = useCallback(async (overrideEventId?: string) => {
+    const res = await fetchPublicWallAction(overrideEventId ?? activeEventIdRef.current);
     if (res.ok) {
       setWallEntries(res.data);
     }
@@ -481,6 +484,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
 
       if ((access.state === "active" || access.state === "already_used") && access.eventId) {
         void refreshPublicEventState(access.eventId);
+        void refreshWallEntries(access.eventId);
         if (access.state === "active" && !access.isOpenPreview) {
           broadcastLiveSync("admin");
         }
@@ -502,6 +506,7 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       } else if (
         access.state === "active" &&
         !access.isOpenPreview &&
+        !access.isMultiUse &&
         access.nicknameHint &&
         !restoredFromSession
       ) {
@@ -515,7 +520,15 @@ export function LandingHero({ inviteCode = "VIP-2026", initialStep = "form" }: L
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [inviteCode, initialStep, setMode, refreshPublicEventState, restoreLandedSpinTarget, toast]);
+  }, [
+    inviteCode,
+    initialStep,
+    setMode,
+    refreshPublicEventState,
+    refreshWallEntries,
+    restoreLandedSpinTarget,
+    toast,
+  ]);
 
   // Record initial zero-PII invite_opened / wall_viewed telemetry with loadMs once eventConfig is hydrated
   useEffect(() => {

@@ -4,12 +4,11 @@
 
 ---
 
-> **Project Title:** Spin the Wheel: Pasko Edition — A Reusable, Event-Agnostic Cinematic 3D Prize-Wheel Engine
-> **First Deployment Event:** Pasko 2026 (*Gabi ng Parol* theme)
+> **Project Title:** Spin the Wheel: A Reusable, Event-Agnostic Cinematic 3D Prize-Wheel Engine
+> **First Deployment Event:** Pasko 2026
 > **Platform:** Progressive Web Application (PWA)
 > **Stack:** Next.js · React · TypeScript · Three.js / React Three Fiber · Supabase · Vercel
-> **Author / Admin:** Lou (Ninong/Ninang)
-> **Hard Deadline:** December 24, 2026 — Noche Buena
+> **Author / Admin:** Lou (Ninong)
 > **Repository:** [github.com/Lou2225/SpintheWheel](https://github.com/Lou2225/SpintheWheel)
 
 ---
@@ -911,6 +910,7 @@ Migrations are managed as plain SQL files in `supabase/migrations/`, applied seq
 | `0003_role_grants_and_rpc_hardening.sql` | Explicit role grants; revoked `EXECUTE` on security-definer RPCs from `PUBLIC`, `anon`, and `authenticated` |
 | `0004_realtime_admin_tables.sql` | Added `events`, `prizes`, `invites`, `participants`, `audit_log`, and `analytics_events` to `supabase_realtime` publication |
 | `0005_fn_spin_budget_cap.sql` | Enforced `events.budget_cap_php` atomically inside `fn_spin()` with `events FOR UPDATE` serialization lock |
+| `0006_multi_use_invites.sql` | Added `invites.max_uses` and `invites.use_count` for optional shared group invite links while preserving per-GCash uniqueness |
 
 > **Rule:** Applied migrations are **never edited**. All schema changes require a new numbered migration file.
 

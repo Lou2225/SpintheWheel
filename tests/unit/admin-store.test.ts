@@ -188,4 +188,58 @@ describe("Admin Dashboard Store & Privacy Rules (src/features/spin/server-store.
       expect(deleteAdminInvite(usedInvite.id)).toBe(false);
     }
   });
+
+  it("supports multi-use shared invite links while enforcing one spin per GCash and maxUses capacity", () => {
+    // Ensure event is live with generous budget cap for the test
+    updateAdminEventConfig({ status: "live", budgetCapPhp: 100_000 });
+    const shared = createAdminInvite({
+      nicknameHint: "Family Group Chat",
+      expiresAtIso: "2026-12-31T15:59:59.000Z",
+      maxUses: 2,
+    });
+    expect(shared.maxUses).toBe(2);
+    expect(shared.useCount).toBe(0);
+
+    const access1 = resolveInviteAccess(
+      shared.codeDisplay,
+      new Date("2026-12-01T00:00:00Z").getTime(),
+    );
+    expect(access1.state).toBe("active");
+    if (access1.state === "active") {
+      expect(access1.isMultiUse).toBe(true);
+      expect(access1.maxUses).toBe(2);
+    }
+
+    // Guest 1 completes a spin on the shared link
+    const spin1 = executeServerAuthoritativeSpin({
+      inviteCode: shared.codeDisplay,
+      displayName: "Guest One",
+      gcashNumber: "09171110001",
+    });
+    expect(spin1.ok).toBe(true);
+
+    // Same GCash number cannot spin a second time even on a multi-use link
+    const duplicateGcash = executeServerAuthoritativeSpin({
+      inviteCode: shared.codeDisplay,
+      displayName: "Guest One Again",
+      gcashNumber: "09171110001",
+    });
+    expect(duplicateGcash.ok).toBe(false);
+
+    // Guest 2 (different GCash) can use the same shared link
+    const spin2 = executeServerAuthoritativeSpin({
+      inviteCode: shared.codeDisplay,
+      displayName: "Guest Two",
+      gcashNumber: "09171110002",
+    });
+    expect(spin2.ok).toBe(true);
+
+    // Once 2/2 spots are used, Guest 3 is blocked
+    const spin3 = executeServerAuthoritativeSpin({
+      inviteCode: shared.codeDisplay,
+      displayName: "Guest Three",
+      gcashNumber: "09171110003",
+    });
+    expect(spin3.ok).toBe(false);
+  });
 });

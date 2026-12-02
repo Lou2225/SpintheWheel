@@ -31,6 +31,7 @@ interface EventWorkspacePanelProps {
   onChangeSubTab: (tab: EventWorkspaceTab) => void;
   onBackToDirectory: () => void;
   onSwitchEvent: (eventId: string) => void;
+  onEventDeleted?: () => Promise<void>;
   onUpdated: () => Promise<void>;
 }
 
@@ -49,6 +50,7 @@ export function EventWorkspacePanel({
   onChangeSubTab,
   onBackToDirectory,
   onSwitchEvent,
+  onEventDeleted,
   onUpdated,
 }: EventWorkspacePanelProps) {
   const reducedMotion = useReducedMotion();
@@ -182,6 +184,7 @@ export function EventWorkspacePanel({
             <EventSettingsTab
               key={`settings-${event.id || "blank"}`}
               event={event}
+              onDeleted={onEventDeleted}
               onUpdated={onUpdated}
             />
           )}

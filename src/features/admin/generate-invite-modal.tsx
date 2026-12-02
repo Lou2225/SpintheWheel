@@ -14,8 +14,20 @@ import {
   generateInviteCode,
   normalizeInviteCode,
 } from "@/lib/security/invite-code";
-import { adminCreateInviteSchema, sanitizeInviteCodeInput } from "@/lib/validation/admin";
-import { KeyRound, Link2, Plus, Shuffle, User } from "lucide-react";
+import {
+  adminCreateInviteSchema,
+  sanitizeIntegerInput,
+  sanitizeInviteCodeInput,
+} from "@/lib/validation/admin";
+import {
+  Infinity as InfinityIcon,
+  KeyRound,
+  Link2,
+  Plus,
+  Shuffle,
+  User,
+  Users,
+} from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 interface GenerateInviteModalProps {
@@ -70,6 +82,9 @@ export function GenerateInviteModal({
   const [nicknameHint, setNicknameHint] = useState("");
   const [codeDraft, setCodeDraft] = useState("");
   const [expiresDate, setExpiresDate] = useState<string>(() => getDefaultExpiryDate());
+  const [inviteMode, setInviteMode] = useState<"one-time" | "multi-use">("one-time");
+  const [isUnlimitedUses, setIsUnlimitedUses] = useState(false);
+  const [maxUsesInput, setMaxUsesInput] = useState("20");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -79,6 +94,9 @@ export function GenerateInviteModal({
       setNicknameHint("");
       setCodeDraft(generateInviteCode(10));
       setExpiresDate(getDefaultExpiryDate());
+      setInviteMode("one-time");
+      setIsUnlimitedUses(false);
+      setMaxUsesInput("20");
       setCodeError(null);
     }
   }, [open]);
@@ -112,6 +130,22 @@ export function GenerateInviteModal({
     }
     const normalized = normalizeInviteCode(codeDraft);
 
+    let resolvedMaxUses: number | null = 1;
+    if (inviteMode === "multi-use") {
+      if (isUnlimitedUses) {
+        resolvedMaxUses = null;
+      } else {
+        const parsedCap = Number.parseInt(maxUsesInput, 10);
+        if (!Number.isFinite(parsedCap) || parsedCap < 2 || parsedCap > 10000) {
+          setCodeError(
+            "For a multi-use link, set max spins between 2 and 10,000 (or choose Unlimited).",
+          );
+          return;
+        }
+        resolvedMaxUses = parsedCap;
+      }
+    }
+
     setCodeError(null);
     setIsCreating(true);
     const expiresAtIso = expiresDate
@@ -119,10 +153,12 @@ export function GenerateInviteModal({
       : null;
 
     const res = await createAdminInviteAction({
-      nicknameHint: nicknameHint.trim() || "Guest Invitee",
+      nicknameHint:
+        nicknameHint.trim() || (inviteMode === "multi-use" ? "Shared Group Link" : "Guest Invitee"),
       expiresAtIso,
       customCode: formatInviteCode(normalized),
       eventId: eventId || undefined,
+      maxUses: resolvedMaxUses,
     });
     setIsCreating(false);
 
@@ -167,19 +203,141 @@ export function GenerateInviteModal({
       }
     >
       <form id="generate-invite-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+        {/* Invite Link Type: One-Time vs Shared Multi-Use */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold tracking-wider text-white/75 uppercase">
+            Link Usage Type
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playUiTap();
+                setInviteMode("one-time");
+                setCodeError(null);
+              }}
+              className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all ${
+                inviteMode === "one-time"
+                  ? "border-[#fbcfe8]/70 bg-[#fbcfe8]/14 text-white"
+                  : "border-white/15 bg-black/30 text-white/70 hover:border-white/30"
+              }`}
+            >
+              <User className="h-4 w-4 shrink-0 text-[#fbcfe8]" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold">One-Time</p>
+                <p className="text-[10px] text-white/60">1 guest, 1 spin</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playUiTap();
+                setInviteMode("multi-use");
+                setCodeError(null);
+              }}
+              className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all ${
+                inviteMode === "multi-use"
+                  ? "border-[#fbcfe8]/70 bg-[#fbcfe8]/14 text-white"
+                  : "border-white/15 bg-black/30 text-white/70 hover:border-white/30"
+              }`}
+            >
+              <Users className="h-4 w-4 shrink-0 text-emerald-300" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold">Multi-Use Group</p>
+                <p className="text-[10px] text-white/60">1 spin per GCash</p>
+              </div>
+            </button>
+          </div>
+
+          {inviteMode === "multi-use" && (
+            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-950/20 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-emerald-200">Max Spins Allowed</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[10, 25, 50].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        playUiTap();
+                        setIsUnlimitedUses(false);
+                        setMaxUsesInput(String(preset));
+                        setCodeError(null);
+                      }}
+                      className={`rounded-full border px-2.5 py-0.5 font-mono-tech text-[10px] font-bold transition ${
+                        !isUnlimitedUses && maxUsesInput === String(preset)
+                          ? "border-[#fbcfe8]/70 bg-[#fbcfe8]/20 text-white"
+                          : "border-white/15 bg-black/35 text-white/70 hover:border-white/30"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiTap();
+                      setIsUnlimitedUses(true);
+                      setCodeError(null);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono-tech text-[10px] font-bold transition ${
+                      isUnlimitedUses
+                        ? "border-emerald-300/70 bg-emerald-400/20 text-emerald-100"
+                        : "border-white/15 bg-black/35 text-white/70 hover:border-white/30"
+                    }`}
+                  >
+                    <InfinityIcon className="h-3 w-3" />
+                    <span>Unlimited</span>
+                  </button>
+                </div>
+              </div>
+
+              {!isUnlimitedUses && (
+                <Input
+                  id="modal-invite-max-uses"
+                  type="text"
+                  inputMode="numeric"
+                  value={maxUsesInput}
+                  onChange={(e) => {
+                    setMaxUsesInput(sanitizeIntegerInput(e.target.value, 5));
+                    if (codeError) setCodeError(null);
+                  }}
+                  placeholder="e.g. 20"
+                  className="font-mono-tech font-bold"
+                />
+              )}
+
+              <p className="text-[10px] leading-relaxed text-white/65">
+                Safe for group chats: every GCash number is still strictly limited to{" "}
+                <strong className="text-white/90">1 spin per event</strong>, and payouts cannot
+                exceed your event budget cap or prize stock.
+              </p>
+            </div>
+          )}
+        </div>
+
         <FormField
           htmlFor="modal-invite-recipient"
-          label="Recipient / Nickname"
-          tooltip="Optional — helps you identify who this pass was sent to."
+          label={inviteMode === "multi-use" ? "Group / Campaign Label" : "Recipient / Nickname"}
+          tooltip={
+            inviteMode === "multi-use"
+              ? "Label shown in Admin (e.g. Family Group Chat). Guests will type their own full name."
+              : "Optional — helps you identify who this pass was sent to."
+          }
         >
           <Input
             id="modal-invite-recipient"
             type="text"
             maxLength={50}
-            icon={User}
+            icon={inviteMode === "multi-use" ? Users : User}
             value={nicknameHint}
             onChange={(e) => setNicknameHint(e.target.value)}
-            placeholder="e.g. Pia Santos (defaults to Guest Invitee)"
+            placeholder={
+              inviteMode === "multi-use"
+                ? "e.g. Pasko Family Group Chat"
+                : "e.g. Pia Santos (defaults to Guest Invitee)"
+            }
           />
         </FormField>
 

@@ -78,13 +78,14 @@ export async function submitAndSpinAction(payload: {
 }
 
 /**
- * Server Action: fetches the masked Winners Board entries from `public_wall` (`GEMINI.md` §4 #4, #5).
+ * Server Action: fetches the masked Winners Board entries from `public_wall` (`GEMINI.md` §4 #4, #5),
+ * scoped to `eventId` (or the active live event) so winners from past/test events never mix in.
  */
-export async function fetchPublicWallAction(): Promise<{
+export async function fetchPublicWallAction(eventId?: string): Promise<{
   ok: true;
   data: PublicWallEntry[];
 }> {
-  const entries = await repoGetPublicWall();
+  const entries = await repoGetPublicWall(eventId);
   return {
     ok: true,
     data: entries,

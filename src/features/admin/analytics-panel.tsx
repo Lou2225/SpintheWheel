@@ -151,19 +151,22 @@ export function AnalyticsPanel({
       atIso: p.spunAtIso,
       accentColor: p.prizeColor,
     }));
-    const auditItems = auditLogs.slice(0, 18).map((log) => ({
-      id: `audit-${log.id}`,
-      kind: "audit" as const,
-      badge: log.action.replace(/_/g, " ").slice(0, 16),
-      title: log.summary,
-      subtitle: "Admin audit event",
-      atIso: log.atIso,
-      accentColor: "#fbcfe8",
-    }));
+    const auditItems = auditLogs
+      .filter((log) => !log.eventId || !event.id || log.eventId === event.id)
+      .slice(0, 18)
+      .map((log) => ({
+        id: `audit-${log.id}`,
+        kind: "audit" as const,
+        badge: log.action.replace(/_/g, " ").slice(0, 16),
+        title: log.summary,
+        subtitle: "Admin audit event",
+        atIso: log.atIso,
+        accentColor: "#fbcfe8",
+      }));
     return [...spinItems, ...auditItems]
       .sort((a, b) => new Date(b.atIso).getTime() - new Date(a.atIso).getTime())
       .slice(0, 24);
-  }, [participants, auditLogs]);
+  }, [participants, auditLogs, event.id]);
 
   const handleExportCsv = () => {
     playUiTap();

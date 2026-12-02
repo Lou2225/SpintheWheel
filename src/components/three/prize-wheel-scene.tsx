@@ -4,6 +4,7 @@ import { DEFAULT_EVENT_PRIZES } from "@/features/spin/server-store";
 import { useStageDirector } from "@/features/spin/stage-director-context";
 import { playPegTick, playSpinWindup, playWinStinger } from "@/lib/audio/sound-effects";
 import { formatPesos } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 import {
   computeDeterministicLanding,
   expandPrizesToWheelSlots,
@@ -237,6 +238,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
     eventConfig,
     setMode,
   } = useStageDirector();
+  const { locale } = useI18n();
   const showAmounts = eventConfig?.settings.showAmounts ?? true;
   const { size } = useThree();
   const isDesktop = size.width >= 1024;
@@ -317,26 +319,39 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
   });
 
   const segmentTextures = useMemo<(CanvasTexture | null)[]>(() => {
+    const isFil = locale === "fil";
     return visualSlots.map(({ prize }) => {
       const rType = prize.rewardType ?? "cash";
+      const localizedLabel = prize.label[locale] || prize.label.en;
+      const localizedTier = prize.tierName[locale] || prize.tierName.en;
       const amountText =
         rType === "try_again"
-          ? "TRY AGAIN"
+          ? isFil
+            ? "ULITIN"
+            : "TRY AGAIN"
           : rType === "no_prize"
-            ? "NEXT TIME"
+            ? isFil
+              ? "BAWI NEXT"
+              : "NEXT TIME"
             : rType === "item"
-              ? prize.label.en.toUpperCase()
+              ? localizedLabel.toUpperCase()
               : showAmounts
                 ? formatPesos(prize.amountPhp)
-                : prize.tierName.en.toUpperCase();
+                : localizedTier.toUpperCase();
       const tierText =
         rType === "try_again"
-          ? "FREE RE-SPIN"
+          ? isFil
+            ? "LIBRENG IKOT"
+            : "FREE RE-SPIN"
           : rType === "no_prize"
-            ? "BETTER LUCK"
+            ? isFil
+              ? "BAWI SA SUSUNOD"
+              : "BETTER LUCK"
             : rType === "cash" && !showAmounts
-              ? "MYSTERY PRIZE"
-              : prize.tierName.en;
+              ? isFil
+                ? "SORPRESA"
+                : "MYSTERY PRIZE"
+              : localizedTier;
 
       return createSegmentLabelTexture({
         amountText,
@@ -344,7 +359,7 @@ export function PrizeWheelScene({ theme, animate }: PrizeWheelSceneProps) {
         accentColor: prize.color,
       });
     });
-  }, [visualSlots, showAmounts]);
+  }, [visualSlots, showAmounts, locale]);
 
   useEffect(() => {
     return () => {

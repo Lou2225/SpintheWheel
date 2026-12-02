@@ -1,5 +1,6 @@
 "use client";
 
+import { BouncingDots } from "@/components/ui/bouncing-dots";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { FloatingBottomNav } from "@/components/ui/floating-bottom-nav";
@@ -128,12 +129,19 @@ export function AdminDashboard() {
   const [isCreateEventOpen, setIsCreateEventOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState<string | undefined>(undefined);
   const selectedEventIdRef = useRef<string | undefined>(undefined);
+  const [isSwitchingEvent, setIsSwitchingEvent] = useState(false);
+  const loadSeqRef = useRef(0);
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
   const lastSnapshotJsonRef = useRef<string>("");
 
   const loadSnapshot = useCallback(async (overrideEventId?: string) => {
+    const seq = ++loadSeqRef.current;
     const targetId = overrideEventId ?? selectedEventIdRef.current;
     const res = await fetchAdminDashboardAction(targetId);
+    // Discard stale out-of-order background responses so switching events never flashes back
+    if (seq !== loadSeqRef.current) {
+      return;
+    }
     if (res.ok) {
       const resolvedId = res.data.event.id || undefined;
       if (resolvedId && resolvedId !== selectedEventIdRef.current) {
@@ -161,6 +169,7 @@ export function AdminDashboard() {
   const handleSelectEvent = useCallback(
     async (eventId: string) => {
       playUiTap();
+      const switchingDifferent = eventId !== snapshot?.event.id;
       selectedEventIdRef.current = eventId;
       setSelectedEventId(eventId);
       try {
@@ -169,10 +178,33 @@ export function AdminDashboard() {
         // Ignore storage errors
       }
       lastSnapshotJsonRef.current = "";
-      await loadSnapshot(eventId);
+      if (switchingDifferent) {
+        setIsSwitchingEvent(true);
+      }
+      try {
+        await loadSnapshot(eventId);
+      } finally {
+        setIsSwitchingEvent(false);
+      }
     },
-    [loadSnapshot],
+    [loadSnapshot, snapshot?.event.id],
   );
+
+  const handleEventDeleted = useCallback(async () => {
+    selectedEventIdRef.current = undefined;
+    setSelectedEventId(undefined);
+    try {
+      window.sessionStorage.removeItem(SELECTED_EVENT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setEventsViewMode("directory");
+    setActiveTab("events");
+    lastSnapshotJsonRef.current = "";
+    await loadSnapshot();
+    broadcastLiveSync("event");
+    broadcastLiveSync("wall");
+  }, [loadSnapshot]);
 
   const handleEventCreated = useCallback(
     async (created: DynamicEventConfig) => {
@@ -187,14 +219,14 @@ export function AdminDashboard() {
 
   const openEventWorkspace = useCallback(
     (eventId?: string, subTab: EventWorkspaceTab = "wheel") => {
-      if (eventId && eventId !== selectedEventIdRef.current) {
-        void handleSelectEvent(eventId);
-      }
       setActiveTab("events");
       setEventsViewMode("workspace");
       setEventSubTab(subTab);
+      if (eventId && eventId !== snapshot?.event.id) {
+        void handleSelectEvent(eventId);
+      }
     },
-    [handleSelectEvent],
+    [handleSelectEvent, snapshot?.event.id],
   );
 
   const handleLegacyTabJump = useCallback(
@@ -740,10 +772,11 @@ export function AdminDashboard() {
     (eventsViewMode === "directory" || eventSubTab === "wheel" || eventSubTab === "invites");
 
   // Context-aware Sidebar Budget calculation:
-  // Inside an Event Workspace -> shows that event; outside -> rolls up Live Events (or latest event).
+  // Inside an Event Workspace or Overview -> follows the selected event;
+  // On Events Directory / System Settings -> rolls up all Live Events (or latest event).
   const liveEventsList = (snapshot?.events ?? []).filter((ev) => ev.status === "live");
   const sidebarBudgetContext = (() => {
-    if (isEventWorkspaceView && snapshot?.event.id) {
+    if ((isEventWorkspaceView || activeTab === "analytics") && snapshot?.event.id) {
       return {
         label: snapshot.event.content.title.en || "Active Event",
         awarded: snapshot.analytics.budget.totalAwardedPhp,
@@ -792,10 +825,18 @@ export function AdminDashboard() {
     }
   };
 
+  const isAwaitingSelectedEvent =
+    isSwitchingEvent ||
+    Boolean(selectedEventId && snapshot?.event.id && snapshot.event.id !== selectedEventId);
+
   const mainViewKey =
     activeTab === "events"
-      ? eventsViewMode === "workspace" && snapshot?.event.id
-        ? `events-workspace-${snapshot.event.id}`
+      ? eventsViewMode === "workspace"
+        ? isAwaitingSelectedEvent
+          ? `events-workspace-loading-${selectedEventId ?? "next"}`
+          : snapshot?.event.id
+            ? `events-workspace-${snapshot.event.id}`
+            : "events-directory"
         : "events-directory"
       : activeTab;
 
@@ -1266,8 +1307,10 @@ export function AdminDashboard() {
               </div>
 
               <h1 className="font-heading-galada mt-1 text-2xl text-white sm:mt-1.5 sm:text-3xl">
-                {activeTab === "events" && eventsViewMode === "workspace" && snapshot?.event.id
-                  ? snapshot.event.content.title.en || "Event Workspace"
+                {activeTab === "events" && eventsViewMode === "workspace"
+                  ? isAwaitingSelectedEvent
+                    ? "Opening Workspace…"
+                    : snapshot?.event.content.title.en || "Event Workspace"
                   : (activeNav?.label ?? "Overview")}
               </h1>
 
@@ -1306,19 +1349,29 @@ export function AdminDashboard() {
                 )}
 
                 {activeTab === "events" &&
-                  (eventsViewMode === "workspace" && snapshot.event.id ? (
-                    <EventWorkspacePanel
-                      snapshot={snapshot}
-                      activeSubTab={eventSubTab}
-                      globalSearch={globalSearch}
-                      onChangeSubTab={setEventSubTab}
-                      onBackToDirectory={() => {
-                        playUiTap();
-                        setEventsViewMode("directory");
-                      }}
-                      onSwitchEvent={(id) => void handleSelectEvent(id)}
-                      onUpdated={handleAdminMutationRefresh}
-                    />
+                  (eventsViewMode === "workspace" ? (
+                    isAwaitingSelectedEvent || !snapshot.event.id ? (
+                      <div className="flex min-h-[280px] flex-col items-center justify-center rounded-3xl border border-white/15 bg-white/[0.04] p-8 text-center backdrop-blur-xl">
+                        <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
+                          <span>Loading event workspace</span>
+                          <BouncingDots size="sm" className="text-[#fbcfe8]" />
+                        </div>
+                      </div>
+                    ) : (
+                      <EventWorkspacePanel
+                        snapshot={snapshot}
+                        activeSubTab={eventSubTab}
+                        globalSearch={globalSearch}
+                        onChangeSubTab={setEventSubTab}
+                        onBackToDirectory={() => {
+                          playUiTap();
+                          setEventsViewMode("directory");
+                        }}
+                        onSwitchEvent={(id) => void handleSelectEvent(id)}
+                        onEventDeleted={handleEventDeleted}
+                        onUpdated={handleAdminMutationRefresh}
+                      />
+                    )
                   ) : (
                     <EventsDirectoryPanel
                       events={snapshot.events}

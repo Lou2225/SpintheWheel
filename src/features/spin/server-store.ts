@@ -64,6 +64,10 @@ export interface InviteRecord {
   codeHash: string;
   nicknameHint: string;
   status: "unused" | "used" | "revoked";
+  /** `1` = one-time invite (default); `N > 1` = capped group link; `null` = unlimited group link */
+  maxUses?: number | null;
+  /** Number of completed final spins claimed via this invite link */
+  useCount?: number;
   expiresAtIso: string | null;
   firstOpenedAtIso?: string | null;
   usedAtIso: string | null;
@@ -77,6 +81,9 @@ export type InviteAccessState =
       codeDisplay: string;
       nicknameHint: string;
       isOpenPreview: boolean;
+      isMultiUse?: boolean;
+      maxUses?: number | null;
+      useCount?: number;
       expiresAtIso: string | null;
     }
   | {
@@ -149,6 +156,7 @@ export interface AuditLogEntry {
   id: string;
   action: string;
   summary: string;
+  eventId?: string | null;
   atIso: string;
 }
 
@@ -588,38 +596,50 @@ export function resolveInviteAccess(rawCode: string, nowMs = Date.now()): Invite
     };
   }
 
-  // Check if a completed spin already exists for this one-time invite (idempotent replay)
-  const existingParticipant = participantRecords.find(
-    (p) =>
-      extractBaseInviteNormalized(p.inviteCode) === invite.codeNormalized &&
-      (p.payoutStatus !== "void" || p.rewardType === "no_prize"),
-  );
-  if (invite.status === "used" && existingParticipant) {
-    const rType: PrizeRewardType = existingParticipant.rewardType ?? "cash";
+  const maxUses = invite.maxUses === undefined ? 1 : invite.maxUses;
+  const useCount = invite.useCount ?? (invite.status === "used" ? 1 : 0);
+  const isMultiUse = maxUses === null || maxUses > 1;
+
+  // For one-time invites, check if a completed spin already exists (idempotent replay)
+  if (!isMultiUse) {
+    const existingParticipant = participantRecords.find(
+      (p) =>
+        extractBaseInviteNormalized(p.inviteCode) === invite.codeNormalized &&
+        (p.payoutStatus !== "void" || p.rewardType === "no_prize"),
+    );
+    if (invite.status === "used" && existingParticipant) {
+      const rType: PrizeRewardType = existingParticipant.rewardType ?? "cash";
+      return {
+        state: "already_used",
+        codeDisplay: invite.codeDisplay,
+        nicknameHint: invite.nicknameHint,
+        recordedSpin: {
+          entry: {
+            spinId: existingParticipant.spinId,
+            displayName: existingParticipant.displayName,
+            gcashMasked: existingParticipant.gcashMasked,
+            rewardType: rType,
+            prizeLabel: existingParticipant.prizeLabel,
+            prizeTierName: existingParticipant.prizeTierName,
+            amountPhp:
+              rType === "cash" && currentEventConfig.settings.showAmounts
+                ? existingParticipant.amountPhp
+                : null,
+            prizeColor: existingParticipant.prizeColor,
+            spunAtIso: existingParticipant.spunAtIso,
+          },
+          prizeId: existingParticipant.prizeId,
+          segmentIndex: existingParticipant.segmentIndex,
+          landingJitter: existingParticipant.landingJitter,
+          idempotentReplay: true,
+        },
+      };
+    }
+  } else if (invite.status === "used" || (maxUses !== null && useCount >= maxUses)) {
     return {
-      state: "already_used",
+      state: "revoked",
       codeDisplay: invite.codeDisplay,
       nicknameHint: invite.nicknameHint,
-      recordedSpin: {
-        entry: {
-          spinId: existingParticipant.spinId,
-          displayName: existingParticipant.displayName,
-          gcashMasked: existingParticipant.gcashMasked,
-          rewardType: rType,
-          prizeLabel: existingParticipant.prizeLabel,
-          prizeTierName: existingParticipant.prizeTierName,
-          amountPhp:
-            rType === "cash" && currentEventConfig.settings.showAmounts
-              ? existingParticipant.amountPhp
-              : null,
-          prizeColor: existingParticipant.prizeColor,
-          spunAtIso: existingParticipant.spunAtIso,
-        },
-        prizeId: existingParticipant.prizeId,
-        segmentIndex: existingParticipant.segmentIndex,
-        landingJitter: existingParticipant.landingJitter,
-        idempotentReplay: true,
-      },
     };
   }
 
@@ -639,6 +659,9 @@ export function resolveInviteAccess(rawCode: string, nowMs = Date.now()): Invite
     codeDisplay: invite.codeDisplay,
     nicknameHint: invite.nicknameHint,
     isOpenPreview: false,
+    isMultiUse,
+    maxUses,
+    useCount,
     expiresAtIso: effectiveExpiryIso,
   };
 }
@@ -690,38 +713,47 @@ export function executeServerAuthoritativeSpin(params: {
     }
   }
 
-  // Check if this specific invite session already spun (idempotency rule)
-  const existingByInvite = participantRecords.find(
-    (p) =>
-      (p.inviteCode === params.inviteCode ||
-        (!isOpenPreview && extractBaseInviteNormalized(p.inviteCode) === baseCodeNormalized)) &&
-      (p.payoutStatus !== "void" || p.rewardType === "no_prize"),
+  const matchedInviteRecord = inviteRecords.find(
+    (inv) => inv.codeNormalized === baseCodeNormalized,
   );
-  if (existingByInvite) {
-    const rType: PrizeRewardType = existingByInvite.rewardType ?? "cash";
-    return {
-      ok: true,
-      data: {
-        entry: {
-          spinId: existingByInvite.spinId,
-          displayName: existingByInvite.displayName,
-          gcashMasked: existingByInvite.gcashMasked,
-          rewardType: rType,
-          prizeLabel: existingByInvite.prizeLabel,
-          prizeTierName: existingByInvite.prizeTierName,
-          amountPhp:
-            rType === "cash" && currentEventConfig.settings.showAmounts
-              ? existingByInvite.amountPhp
-              : null,
-          prizeColor: existingByInvite.prizeColor,
-          spunAtIso: existingByInvite.spunAtIso,
+  const matchedMaxUses =
+    matchedInviteRecord?.maxUses === undefined ? 1 : matchedInviteRecord.maxUses;
+  const isMultiUseInvite = matchedMaxUses === null || matchedMaxUses > 1;
+
+  // Check if this specific one-time invite session already spun (idempotency rule)
+  if (!isMultiUseInvite) {
+    const existingByInvite = participantRecords.find(
+      (p) =>
+        (p.inviteCode === params.inviteCode ||
+          (!isOpenPreview && extractBaseInviteNormalized(p.inviteCode) === baseCodeNormalized)) &&
+        (p.payoutStatus !== "void" || p.rewardType === "no_prize"),
+    );
+    if (existingByInvite) {
+      const rType: PrizeRewardType = existingByInvite.rewardType ?? "cash";
+      return {
+        ok: true,
+        data: {
+          entry: {
+            spinId: existingByInvite.spinId,
+            displayName: existingByInvite.displayName,
+            gcashMasked: existingByInvite.gcashMasked,
+            rewardType: rType,
+            prizeLabel: existingByInvite.prizeLabel,
+            prizeTierName: existingByInvite.prizeTierName,
+            amountPhp:
+              rType === "cash" && currentEventConfig.settings.showAmounts
+                ? existingByInvite.amountPhp
+                : null,
+            prizeColor: existingByInvite.prizeColor,
+            spunAtIso: existingByInvite.spunAtIso,
+          },
+          prizeId: existingByInvite.prizeId,
+          segmentIndex: existingByInvite.segmentIndex,
+          landingJitter: existingByInvite.landingJitter,
+          idempotentReplay: true,
         },
-        prizeId: existingByInvite.prizeId,
-        segmentIndex: existingByInvite.segmentIndex,
-        landingJitter: existingByInvite.landingJitter,
-        idempotentReplay: true,
-      },
-    };
+      };
+    }
   }
 
   // Enforce one spin per GCash number per event
@@ -836,12 +868,21 @@ export function executeServerAuthoritativeSpin(params: {
   participantRecords = [newRecord, ...participantRecords];
   entriesSubmittedCounter += 1;
 
-  // Mark matching invite as used if it exists in inviteRecords (except open VIP-2026 preview code)
+  // Increment invite use_count and mark used only when maxUses capacity is reached
   const cleanCode = normalizeInviteCode(params.inviteCode.split("-09")[0] ?? params.inviteCode);
   if (cleanCode !== normalizeInviteCode("VIP-2026")) {
-    inviteRecords = inviteRecords.map((inv) =>
-      inv.codeNormalized === cleanCode ? { ...inv, status: "used", usedAtIso: nowIso } : inv,
-    );
+    inviteRecords = inviteRecords.map((inv) => {
+      if (inv.codeNormalized !== cleanCode) return inv;
+      const maxU = inv.maxUses === undefined ? 1 : inv.maxUses;
+      const nextCount = (inv.useCount ?? 0) + 1;
+      const reachedCap = maxU !== null && nextCount >= maxU;
+      return {
+        ...inv,
+        useCount: nextCount,
+        usedAtIso: nowIso,
+        status: reachedCap ? "used" : inv.status,
+      };
+    });
   }
 
   appendAuditLog(
@@ -1010,11 +1051,18 @@ export function createAdminInvite(params: {
   nicknameHint: string;
   expiresAtIso: string | null;
   customCode?: string;
+  maxUses?: number | null;
 }): InviteRecord {
   const rawCode = params.customCode?.trim()
     ? formatInviteCode(params.customCode)
     : generateInviteCode(8);
   const normalized = normalizeInviteCode(rawCode);
+  const normalizedMaxUses =
+    params.maxUses === null
+      ? null
+      : typeof params.maxUses === "number" && Number.isFinite(params.maxUses) && params.maxUses >= 1
+        ? Math.floor(params.maxUses)
+        : 1;
 
   const record: InviteRecord = {
     id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1023,6 +1071,8 @@ export function createAdminInvite(params: {
     codeHash: hashInviteCode(rawCode),
     nicknameHint: params.nicknameHint.trim() || "Guest Invitee",
     status: "unused",
+    maxUses: normalizedMaxUses,
+    useCount: 0,
     expiresAtIso: params.expiresAtIso,
     firstOpenedAtIso: null,
     usedAtIso: null,
@@ -1033,7 +1083,7 @@ export function createAdminInvite(params: {
   invitesOpenedCounter += 1;
   appendAuditLog(
     "invite_generated",
-    `Generated invite ${record.codeDisplay} for '${record.nicknameHint}'`,
+    `Generated ${normalizedMaxUses === 1 ? "one-time" : normalizedMaxUses === null ? "unlimited shared" : `${normalizedMaxUses}-use shared`} invite ${record.codeDisplay} for '${record.nicknameHint}'`,
   );
   return record;
 }

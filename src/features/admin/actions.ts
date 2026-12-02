@@ -26,6 +26,7 @@ import {
   repoCreateAdminEvent,
   repoCreateAdminInvite,
   repoCreateAdminInvitesBulk,
+  repoDeleteAdminEvent,
   repoDeleteAdminInvite,
   repoEditAdminParticipantDetails,
   repoGetAdminDashboardSnapshot,
@@ -423,6 +424,7 @@ export async function createAdminInviteAction(payload: {
   expiresAtIso: string | null;
   customCode?: string;
   eventId?: string;
+  maxUses?: number | null;
 }): Promise<{ ok: true; data: InviteRecord } | { ok: false; error: string }> {
   const auth = await requireAdminSession();
   if (!auth.ok) {
@@ -441,6 +443,14 @@ export async function createAdminInviteAction(payload: {
     };
   }
 
+  if (
+    payload.maxUses !== undefined &&
+    payload.maxUses !== null &&
+    (!Number.isInteger(payload.maxUses) || payload.maxUses < 1 || payload.maxUses > 10000)
+  ) {
+    return { ok: false, error: "Max uses must be between 1 and 10,000 (or Unlimited)." };
+  }
+
   try {
     const created = await repoCreateAdminInvite(payload, auth.actorId);
     return { ok: true, data: created };
@@ -451,6 +461,16 @@ export async function createAdminInviteAction(payload: {
     }
     return { ok: false, error: "Unable to create invite code. Please try again." };
   }
+}
+
+export async function deleteAdminEventAction(
+  eventId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) {
+    return auth;
+  }
+  return repoDeleteAdminEvent(eventId, auth.actorId);
 }
 
 export async function createAdminInvitesBulkAction(payload: {

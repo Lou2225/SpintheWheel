@@ -10,17 +10,18 @@ import { SculptedCard, SculptedCardHeader } from "@/components/ui/sculpted-card"
 import { SwitchRow } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
-import { updateAdminEventConfigAction } from "@/features/admin/actions";
+import { deleteAdminEventAction, updateAdminEventConfigAction } from "@/features/admin/actions";
 import { SceneryPicker } from "@/features/admin/scenery-picker";
 import type { DynamicEventConfig } from "@/features/spin/server-store";
 import { useStageDirector } from "@/features/spin/stage-director-context";
 import { adminEventFormSchema, sanitizeIntegerInput } from "@/lib/validation/admin";
 import type { BuiltInSceneryId } from "@/themes";
-import { RotateCcw, Save, Sliders } from "lucide-react";
+import { RotateCcw, Save, Sliders, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 
 interface EventSettingsTabProps {
   event: DynamicEventConfig;
+  onDeleted?: () => Promise<void>;
   onUpdated: () => Promise<void>;
 }
 
@@ -72,7 +73,7 @@ function isoToCalendarDate(iso: string | undefined | null): string {
  * Manages lifecycle status, per-event budget cap, end date, localized EN/FIL copy,
  * and public wall visibility toggles with clean empty placeholders.
  */
-export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
+export function EventSettingsTab({ event, onDeleted, onUpdated }: EventSettingsTabProps) {
   const { refreshPublicEventState } = useStageDirector();
   const { toast } = useToast();
 
@@ -92,7 +93,29 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [isSaving, setIsSaving] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<"save" | "discard" | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"save" | "discard" | "delete" | null>(null);
+
+  const handleDeleteEvent = async () => {
+    if (!event.id) return;
+    setIsDeleting(true);
+    try {
+      const res = await deleteAdminEventAction(event.id);
+      setConfirmAction(null);
+      if (res.ok) {
+        toast(`Deleted event "${event.content.title.en || event.slug}".`);
+        if (onDeleted) {
+          await onDeleted();
+        } else {
+          await onUpdated();
+        }
+      } else {
+        toast({ message: res.error, variant: "error" });
+      }
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const budgetCapPhp = budgetCapInput ? Number.parseInt(budgetCapInput, 10) || 0 : 0;
 
@@ -450,6 +473,32 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
         </div>
       </SculptedCard>
 
+      {/* Danger Zone: Delete non-live Draft / Paused / Ended event */}
+      {event.id && (
+        <SculptedCard className="border-rose-400/25 bg-rose-950/15">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-rose-200">Delete Event</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-white/65">
+                {event.status === "live"
+                  ? "Switch this event's status to Paused or Ended and save first before deleting."
+                  : "Permanently deletes this event, its wheel prizes, invite links, and spin records. Recorded in the audit log."}
+              </p>
+            </div>
+            <Button
+              variant="dangerPill"
+              size="sm"
+              className="shrink-0 self-start sm:self-center"
+              disabled={event.status === "live" || isDeleting || isSaving}
+              onClick={() => setConfirmAction("delete")}
+            >
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Delete Event</span>
+            </Button>
+          </div>
+        </SculptedCard>
+      )}
+
       <ConfirmModal
         open={confirmAction === "save"}
         onCancel={() => setConfirmAction(null)}
@@ -470,6 +519,18 @@ export function EventSettingsTab({ event, onUpdated }: EventSettingsTabProps) {
         icon={RotateCcw}
         tone="danger"
         confirmLabel="Discard Changes"
+      />
+
+      <ConfirmModal
+        open={confirmAction === "delete"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => void handleDeleteEvent()}
+        title="Delete Event Permanently"
+        description={`Permanently delete "${event.content.title.en || event.slug}" along with all its wedges, invites, and spin records? This cannot be undone.`}
+        icon={Trash2}
+        tone="danger"
+        confirmLabel="Yes, Delete Event"
+        isLoading={isDeleting}
       />
     </div>
   );

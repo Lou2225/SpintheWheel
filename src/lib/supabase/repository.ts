@@ -121,6 +121,8 @@ interface InviteRow {
   code_hint?: string | null;
   nickname_hint: string | null;
   status: "unused" | "used" | "revoked";
+  max_uses?: number | null;
+  use_count?: number | null;
   expires_at: string | null;
   first_opened_at: string | null;
   used_at: string | null;
@@ -438,6 +440,16 @@ async function writeAuditLog(
   });
 }
 
+function extractAuditEventId(payload: unknown): string | null {
+  if (payload && typeof payload === "object") {
+    const rec = payload as Record<string, unknown>;
+    if (typeof rec.event_id === "string" && rec.event_id.trim()) {
+      return rec.event_id.trim();
+    }
+  }
+  return null;
+}
+
 function summarizeAuditPayload(action: string, payload: unknown): string {
   if (payload && typeof payload === "object") {
     const rec = payload as Record<string, unknown>;
@@ -458,6 +470,9 @@ function mapSpinErrorMessage(rawMessage: string): string {
   if (rawMessage.includes("INVITE_REVOKED")) {
     return "This invite link has been revoked by the organizer.";
   }
+  if (rawMessage.includes("INVITE_LIMIT_REACHED")) {
+    return "All spots on this shared invite link have been claimed.";
+  }
   if (rawMessage.includes("INVITE_EXPIRED")) {
     return "This invite link has expired. Please contact the organizer for a fresh link.";
   }
@@ -465,7 +480,7 @@ function mapSpinErrorMessage(rawMessage: string): string {
     return "This event is currently paused or concluded.";
   }
   if (rawMessage.includes("NO_PRIZES_IN_STOCK") || rawMessage.includes("PRIZE_OUT_OF_STOCK_RACE")) {
-    return "All prizes in stock have been claimed.";
+    return "All prizes in stock have been claimed or the event budget cap has been reached.";
   }
   return "Unable to complete spin right now. Please try again in a moment.";
 }
@@ -514,7 +529,7 @@ export async function repoGetPublicEventState(eventId?: string): Promise<{
   };
 }
 
-export async function repoGetPublicWall(): Promise<PublicWallEntry[]> {
+export async function repoGetPublicWall(eventId?: string): Promise<PublicWallEntry[]> {
   if (!isSupabaseConfigured()) {
     return getServerWallEntries();
   }
@@ -523,14 +538,27 @@ export async function repoGetPublicWall(): Promise<PublicWallEntry[]> {
     return getServerWallEntries();
   }
 
+  // Scope the Winners Board to the requested event (or active live/latest event) so past/test events never mix in
+  let targetEventId = eventId && isUuid(eventId) ? eventId : undefined;
+  if (!targetEventId) {
+    const activeEvent = await fetchActiveEventRow(service);
+    targetEventId = activeEvent?.id;
+  }
+
   // Guests ONLY ever read from `public_wall` (masked GCash, respects `showAmounts`, excludes `void`)
-  const { data: rows } = await service
+  let query = service
     .from("public_wall")
     .select(
       "spin_id, display_name, gcash_masked, reward_type, prize_label, prize_tier_name, amount_php, prize_color, spun_at",
     )
     .order("spun_at", { ascending: false })
     .limit(60);
+
+  if (targetEventId) {
+    query = query.eq("event_id", targetEventId);
+  }
+
+  const { data: rows } = await query;
 
   return ((rows as PublicWallRow[] | null) ?? []).map((row) => ({
     spinId: row.spin_id,
@@ -560,7 +588,7 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
   const { data: inviteData } = await service
     .from("invites")
     .select(
-      "id, event_id, code_hash, code_hint, nickname_hint, status, expires_at, first_opened_at, used_at, created_at",
+      "id, event_id, code_hash, code_hint, nickname_hint, status, max_uses, use_count, expires_at, first_opened_at, used_at, created_at",
     )
     .eq("code_hash", hashed)
     .maybeSingle();
@@ -576,6 +604,9 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
   }
 
   const nicknameHint = invite.nickname_hint ?? "Guest Invitee";
+  const maxUses = invite.max_uses === undefined ? 1 : invite.max_uses;
+  const useCount = invite.use_count ?? (invite.status === "used" ? 1 : 0);
+  const isMultiUse = maxUses === null || maxUses > 1;
 
   if (invite.status === "revoked") {
     return {
@@ -585,55 +616,59 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
     };
   }
 
-  // Check if participant already completed a spin (idempotent replay)
-  const { data: participantRow } = await service
-    .from("participants")
-    .select("id, display_name, gcash_masked")
-    .eq("invite_id", invite.id)
-    .maybeSingle();
-
-  if (participantRow) {
-    const { data: spinRow } = await service
-      .from("spins")
-      .select("id, prize_id, segment_index, landing_jitter, spun_at")
-      .eq("participant_id", participantRow.id)
+  // For one-time invites, check if participant already completed a spin (idempotent replay)
+  if (!isMultiUse) {
+    const { data: participantRow } = await service
+      .from("participants")
+      .select("id, display_name, gcash_masked")
+      .eq("invite_id", invite.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
-    if (spinRow) {
-      const { data: prizeRow } = await service
-        .from("prizes")
-        .select("reward_type, label, tier_name, amount_php, color")
-        .eq("id", spinRow.prize_id)
+    if (participantRow) {
+      const { data: spinRow } = await service
+        .from("spins")
+        .select("id, prize_id, segment_index, landing_jitter, spun_at")
+        .eq("participant_id", participantRow.id)
         .maybeSingle();
 
-      const settings = parseEventSettings(eventRow.settings);
-      const rType = toRewardType(prizeRow?.reward_type);
-      const amountPhp =
-        rType === "cash" && settings.showAmounts ? Number(prizeRow?.amount_php ?? 0) : null;
+      if (spinRow) {
+        const { data: prizeRow } = await service
+          .from("prizes")
+          .select("reward_type, label, tier_name, amount_php, color")
+          .eq("id", spinRow.prize_id)
+          .maybeSingle();
 
-      return {
-        state: "already_used",
-        eventId: eventRow.id,
-        codeDisplay: formattedCode,
-        nicknameHint,
-        recordedSpin: {
-          entry: {
-            spinId: spinRow.id,
-            displayName: participantRow.display_name,
-            gcashMasked: participantRow.gcash_masked,
-            rewardType: rType,
-            prizeLabel: toLocalizedPair(prizeRow?.label, "Prize Reward"),
-            prizeTierName: toLocalizedPair(prizeRow?.tier_name, "Prize Tier"),
-            amountPhp,
-            prizeColor: prizeRow?.color ?? "#E5B84B",
-            spunAtIso: spinRow.spun_at,
+        const settings = parseEventSettings(eventRow.settings);
+        const rType = toRewardType(prizeRow?.reward_type);
+        const amountPhp =
+          rType === "cash" && settings.showAmounts ? Number(prizeRow?.amount_php ?? 0) : null;
+
+        return {
+          state: "already_used",
+          eventId: eventRow.id,
+          codeDisplay: formattedCode,
+          nicknameHint,
+          recordedSpin: {
+            entry: {
+              spinId: spinRow.id,
+              displayName: participantRow.display_name,
+              gcashMasked: participantRow.gcash_masked,
+              rewardType: rType,
+              prizeLabel: toLocalizedPair(prizeRow?.label, "Prize Reward"),
+              prizeTierName: toLocalizedPair(prizeRow?.tier_name, "Prize Tier"),
+              amountPhp,
+              prizeColor: prizeRow?.color ?? "#E5B84B",
+              spunAtIso: spinRow.spun_at,
+            },
+            prizeId: spinRow.prize_id,
+            segmentIndex: spinRow.segment_index,
+            landingJitter: Number(spinRow.landing_jitter) || 0,
+            idempotentReplay: true,
           },
-          prizeId: spinRow.prize_id,
-          segmentIndex: spinRow.segment_index,
-          landingJitter: Number(spinRow.landing_jitter) || 0,
-          idempotentReplay: true,
-        },
-      };
+        };
+      }
     }
   }
 
@@ -647,7 +682,7 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
     };
   }
 
-  if (invite.status === "used") {
+  if (invite.status === "used" || (maxUses !== null && useCount >= maxUses)) {
     return {
       state: "revoked",
       codeDisplay: formattedCode,
@@ -670,6 +705,9 @@ export async function repoResolveInviteAccess(rawCode: string): Promise<InviteAc
     codeDisplay: formattedCode,
     nicknameHint,
     isOpenPreview: false,
+    isMultiUse,
+    maxUses,
+    useCount,
     expiresAtIso: effectiveExpiry,
   };
 }
@@ -706,7 +744,7 @@ export async function repoExecuteSpin(params: {
 
   const { data: inviteData } = await service
     .from("invites")
-    .select("id, event_id, status, expires_at")
+    .select("id, event_id, status, max_uses, use_count, expires_at")
     .eq("code_hash", hashed)
     .maybeSingle();
 
@@ -726,24 +764,80 @@ export async function repoExecuteSpin(params: {
     return { ok: false, error: "This event is currently paused or concluded." };
   }
 
-  // Ensure participant + participant_private rows exist for this invite (or reuse on idempotent replay / try_again)
-  const { data: existingParticipant } = await service
-    .from("participants")
-    .select("id, display_name, gcash_masked")
-    .eq("invite_id", inviteData.id)
-    .maybeSingle();
+  const maxUses = inviteData.max_uses === undefined ? 1 : inviteData.max_uses;
+  const useCount = inviteData.use_count ?? (inviteData.status === "used" ? 1 : 0);
+  const isMultiUse = maxUses === null || maxUses > 1;
 
-  // Pre-validate expiry/status BEFORE inserting a brand-new participant so failed spins never orphan GCash rows
+  // Resolve existing participant row (for idempotent replay or `try_again` bonus re-spin):
+  // - One-time invite: look up by `invite_id`
+  // - Multi-use group link: look up by `(event_id, normalizedGcash)` so each GCash still spins strictly once
+  let existingParticipant: { id: string; display_name: string; gcash_masked: string } | null = null;
+  if (!isMultiUse) {
+    const { data } = await service
+      .from("participants")
+      .select("id, display_name, gcash_masked")
+      .eq("invite_id", inviteData.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    existingParticipant = data;
+  } else {
+    const { data: privByGcash } = await service
+      .from("participant_private")
+      .select("participant_id")
+      .eq("event_id", eventRow.id)
+      .eq("gcash_number", normalizedGcash)
+      .maybeSingle();
+
+    if (privByGcash?.participant_id) {
+      // Check if this GCash already completed a final spin
+      const { data: existingSpinForGcash } = await service
+        .from("spins")
+        .select("id")
+        .eq("participant_id", privByGcash.participant_id)
+        .maybeSingle();
+
+      if (existingSpinForGcash) {
+        return {
+          ok: false,
+          error: "This GCash number has already completed a spin for this event.",
+        };
+      }
+
+      // Otherwise this guest previously landed on `try_again` — reuse their participant row if same invite
+      const { data: pendingPart } = await service
+        .from("participants")
+        .select("id, invite_id, display_name, gcash_masked")
+        .eq("id", privByGcash.participant_id)
+        .maybeSingle();
+
+      if (pendingPart && pendingPart.invite_id === inviteData.id) {
+        existingParticipant = {
+          id: pendingPart.id,
+          display_name: pendingPart.display_name,
+          gcash_masked: pendingPart.gcash_masked,
+        };
+      }
+    }
+  }
+
+  // Pre-validate expiry/capacity BEFORE inserting a brand-new participant so failed spins never orphan GCash rows
   if (!existingParticipant) {
     const effectiveExpiry = inviteData.expires_at ?? eventRow.ends_at;
     if (effectiveExpiry && Date.now() >= new Date(effectiveExpiry).getTime()) {
       return { ok: false, error: "This invite link has expired." };
     }
-    if (inviteData.status === "used") {
-      return { ok: false, error: "This invite link has already been used." };
+    if (inviteData.status === "used" || (maxUses !== null && useCount >= maxUses)) {
+      return {
+        ok: false,
+        error: isMultiUse
+          ? "All spots on this shared invite link have been claimed."
+          : "This invite link has already been used.",
+      };
     }
   }
 
+  let targetParticipantId = existingParticipant?.id ?? null;
   let displayName = existingParticipant?.display_name ?? params.displayName;
   let gcashMasked = existingParticipant?.gcash_masked ?? masked;
   let createdParticipantId: string | null = null;
@@ -786,6 +880,7 @@ export async function repoExecuteSpin(params: {
     }
 
     createdParticipantId = insertedParticipant.id;
+    targetParticipantId = insertedParticipant.id;
     displayName = insertedParticipant.display_name;
     gcashMasked = insertedParticipant.gcash_masked;
   }
@@ -793,6 +888,7 @@ export async function repoExecuteSpin(params: {
   // Execute atomic, locked, idempotent Postgres `fn_spin` transaction
   const { data: rpcData, error: rpcErr } = await service.rpc("fn_spin", {
     p_invite_id: inviteData.id,
+    p_participant_id: targetParticipantId,
   });
 
   if (rpcErr || !rpcData) {
@@ -912,7 +1008,7 @@ export async function repoGetAdminDashboardSnapshot(selectedEventId?: string): P
       service
         .from("invites")
         .select(
-          "id, event_id, code_hash, code_hint, nickname_hint, status, expires_at, first_opened_at, used_at, created_at",
+          "id, event_id, code_hash, code_hint, nickname_hint, status, max_uses, use_count, expires_at, first_opened_at, used_at, created_at",
         )
         .eq("event_id", eventRow.id)
         .order("created_at", { ascending: false }),
@@ -961,6 +1057,8 @@ export async function repoGetAdminDashboardSnapshot(selectedEventId?: string): P
     codeHash: inv.code_hash,
     nicknameHint: inv.nickname_hint ?? "Guest Invitee",
     status: inv.status,
+    maxUses: inv.max_uses === undefined ? 1 : inv.max_uses,
+    useCount: inv.use_count ?? (inv.status === "used" ? 1 : 0),
     expiresAtIso: inv.expires_at,
     firstOpenedAtIso: inv.first_opened_at,
     usedAtIso: inv.used_at,
@@ -1033,6 +1131,7 @@ export async function repoGetAdminDashboardSnapshot(selectedEventId?: string): P
     id: String(row.id),
     action: row.action,
     summary: summarizeAuditPayload(row.action, row.payload),
+    eventId: extractAuditEventId(row.payload),
     atIso: row.at,
   }));
 
@@ -1404,6 +1503,7 @@ export async function repoCreateAdminInvite(
     expiresAtIso: string | null;
     customCode?: string;
     eventId?: string;
+    maxUses?: number | null;
   },
   actorId: string | null,
 ): Promise<InviteRecord> {
@@ -1425,6 +1525,12 @@ export async function repoCreateAdminInvite(
   const hashed = hashInviteCode(rawCode);
   const codeHint = maskInviteCode(rawCode);
   const nickname = params.nicknameHint.trim() || "Guest Invitee";
+  const normalizedMaxUses =
+    params.maxUses === null
+      ? null
+      : typeof params.maxUses === "number" && Number.isFinite(params.maxUses) && params.maxUses >= 1
+        ? Math.floor(params.maxUses)
+        : 1;
 
   const { data: inserted, error } = await service
     .from("invites")
@@ -1434,21 +1540,35 @@ export async function repoCreateAdminInvite(
       code_hint: codeHint,
       nickname_hint: nickname,
       status: "unused",
+      max_uses: normalizedMaxUses,
+      use_count: 0,
       expires_at: params.expiresAtIso,
     })
-    .select("id, status, expires_at, used_at, created_at")
+    .select("id, status, max_uses, use_count, expires_at, used_at, created_at")
     .single();
 
   if (error || !inserted) {
     throw new Error(error?.message ?? "Failed to create invite.");
   }
 
+  const kindLabel =
+    normalizedMaxUses === 1
+      ? "one-time"
+      : normalizedMaxUses === null
+        ? "unlimited shared"
+        : `${normalizedMaxUses}-use shared`;
+
   await writeAuditLog(
     service,
     actorId,
     "invite_generated",
-    `Generated invite ${codeHint} for '${nickname}'`,
-    { invite_id: inserted.id, code_hint: codeHint },
+    `Generated ${kindLabel} invite ${codeHint} for '${nickname}'`,
+    {
+      event_id: eventRow.id,
+      invite_id: inserted.id,
+      code_hint: codeHint,
+      max_uses: normalizedMaxUses,
+    },
   );
 
   // Plaintext `codeDisplay` is returned once in this action response for copy/QR pass generation.
@@ -1459,6 +1579,8 @@ export async function repoCreateAdminInvite(
     codeHash: hashed,
     nicknameHint: nickname,
     status: inserted.status,
+    maxUses: inserted.max_uses === undefined ? normalizedMaxUses : inserted.max_uses,
+    useCount: inserted.use_count ?? 0,
     expiresAtIso: inserted.expires_at,
     firstOpenedAtIso: null,
     usedAtIso: inserted.used_at,
@@ -1884,7 +2006,7 @@ export async function repoEditAdminParticipantDetails(
     actorId,
     "participant_edited",
     `Updated participant details for '${cleanName}' (${masked})`,
-    { participant_id: spinRow.participant_id, gcash_masked: masked },
+    { event_id: spinRow.event_id, participant_id: spinRow.participant_id, gcash_masked: masked },
   );
 
   const snap = await repoGetAdminDashboardSnapshot(spinRow.event_id);
@@ -1892,4 +2014,66 @@ export async function repoEditAdminParticipantDetails(
   return matched
     ? { ok: true, data: matched }
     : { ok: false, error: "Participant record not found." };
+}
+
+/**
+ * Deletes a non-live event (`draft`, `paused`, or `ended`) and all its scoped records
+ * in FK-safe order (`spins` -> `participants` -> `invites` -> `prizes` -> `analytics_events` -> `events`),
+ * writing an `event_deleted` entry to `audit_log`.
+ */
+export async function repoDeleteAdminEvent(
+  eventId: string,
+  actorId: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: false,
+      error: "Deleting events requires a connected Supabase database.",
+    };
+  }
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return { ok: false, error: "Database service unavailable." };
+  }
+  if (!isUuid(eventId)) {
+    return { ok: false, error: "Invalid event identifier." };
+  }
+
+  const { data: ev } = await service
+    .from("events")
+    .select("id, slug, status, content")
+    .eq("id", eventId)
+    .maybeSingle();
+
+  if (!ev) {
+    return { ok: false, error: "Event not found." };
+  }
+  if (ev.status === "live") {
+    return {
+      ok: false,
+      error: "Pause or end this event before deleting it.",
+    };
+  }
+
+  const parsedContent = parseEventContent(ev.content);
+  const title = parsedContent.title.en || ev.slug;
+
+  // Delete children in strict FK order (`participants.invite_id` has `on delete restrict`)
+  await service.from("spins").delete().eq("event_id", eventId);
+  await service.from("participants").delete().eq("event_id", eventId);
+  await service.from("invites").delete().eq("event_id", eventId);
+  await service.from("prizes").delete().eq("event_id", eventId);
+  await service.from("analytics_events").delete().eq("event_id", eventId);
+
+  const { error: delErr } = await service.from("events").delete().eq("id", eventId);
+  if (delErr) {
+    return { ok: false, error: "Unable to delete event right now. Please try again." };
+  }
+
+  await writeAuditLog(service, actorId, "event_deleted", `Deleted event '${title}' (${ev.slug})`, {
+    event_id: eventId,
+    slug: ev.slug,
+  });
+
+  return { ok: true };
 }

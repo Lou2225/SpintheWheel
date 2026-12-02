@@ -572,6 +572,15 @@ export function InvitesQrPanel({
                 const isSelectedInDock = qrPreview?.inviteId === inv.id;
                 const overflowItems = buildRowOverflowItems(inv, plaintextCode, visibleCode);
 
+                const maxUses = inv.maxUses === undefined ? 1 : inv.maxUses;
+                const useCount = inv.useCount ?? (inv.status === "used" ? 1 : 0);
+                const isMultiUse = maxUses === null || maxUses > 1;
+                const usageTag = isMultiUse
+                  ? maxUses === null
+                    ? `∞ Shared · ${useCount} used`
+                    : `Shared · ${useCount}/${maxUses}`
+                  : null;
+
                 return (
                   <div
                     key={inv.id}
@@ -594,13 +603,14 @@ export function InvitesQrPanel({
                         size="md"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-display-condensed text-lg font-bold tracking-wider text-[#fbcfe8]">
                             {visibleCode}
                           </span>
                           <StatusBadge variant={badgeVariant} dot>
                             {badgeText}
                           </StatusBadge>
+                          {usageTag && <StatusBadge variant="gold">{usageTag}</StatusBadge>}
                         </div>
                         <p className="truncate text-xs font-semibold text-white">
                           {inv.nicknameHint}
