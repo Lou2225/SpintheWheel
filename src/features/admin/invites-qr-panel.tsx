@@ -934,7 +934,7 @@ export function InvitesQrPanel({
         {messageModalState && (
           <div className="space-y-2.5">
             <textarea
-              rows={6}
+              rows={7}
               maxLength={600}
               value={messageModalState.draftMessage}
               onChange={(e) =>
@@ -944,7 +944,7 @@ export function InvitesQrPanel({
               }
               aria-label="Editable chat invitation message"
               aria-invalid={Boolean(messageModalState.error)}
-              className={`w-full resize-none rounded-2xl border bg-black/40 p-3.5 text-xs leading-relaxed text-white placeholder:text-white/40 focus:outline-none focus:ring-2 ${
+              className={`custom-scroll-area w-full resize-none rounded-2xl border bg-black/40 p-3.5 text-xs leading-relaxed text-white placeholder:text-white/40 focus:outline-none focus:ring-2 ${
                 messageModalState.error
                   ? "border-rose-400/70 focus:border-rose-400 focus:ring-rose-400/20"
                   : "border-white/15 focus:border-[#fbcfe8]/70 focus:ring-[#fbcfe8]/20"

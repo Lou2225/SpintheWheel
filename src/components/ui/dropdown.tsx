@@ -160,7 +160,7 @@ export function DropdownSelect<T extends string = string>({
             maxWidth: coords.maxWidth,
             maxHeight: coords.maxHeight,
           }}
-          className="fixed z-[85] w-max overflow-y-auto rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
+          className="custom-scroll-area fixed z-[85] w-max overflow-y-auto rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;
@@ -375,7 +375,7 @@ export function DropdownMenu({
             maxWidth: coords.maxWidth,
             maxHeight: coords.maxHeight,
           }}
-          className={`fixed z-[85] ${menuWidthClass} overflow-y-auto rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl`}
+          className={`custom-scroll-area fixed z-[85] ${menuWidthClass} overflow-y-auto rounded-2xl border border-white/22 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl`}
         >
           {header && <div className="mb-1 border-b border-white/10 px-3 py-2">{header}</div>}
 

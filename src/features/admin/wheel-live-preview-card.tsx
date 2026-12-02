@@ -98,15 +98,17 @@ function PreviewWheelSvg({
 
   return (
     <div
-      className={`relative flex w-full items-center justify-center ${
-        enlarged ? "max-w-[380px] sm:max-w-[440px]" : "max-w-[176px] sm:max-w-[196px]"
+      className={`relative flex aspect-square items-center justify-center ${
+        enlarged
+          ? "w-full max-w-[360px] sm:max-w-[420px]"
+          : "h-[152px] w-[152px] max-w-full xl:h-full xl:max-h-[156px] xl:w-auto"
       }`}
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+        className="pointer-events-none absolute -top-1.5 left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
       >
-        <svg width={enlarged ? 28 : 22} height={enlarged ? 34 : 26} viewBox="0 0 30 36" fill="none">
+        <svg width={enlarged ? 28 : 20} height={enlarged ? 34 : 24} viewBox="0 0 30 36" fill="none">
           <title>Wheel pointer</title>
           <path
             d="M15 34L3 10C1.8 6 4.8 2 9 2H21C25.2 2 28.2 6 27 10L15 34Z"
@@ -120,7 +122,7 @@ function PreviewWheelSvg({
 
       <svg
         viewBox="0 0 400 400"
-        className="h-auto w-full drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
+        className="h-full w-full drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
       >
         <title>Live prize wheel preview</title>
         <circle cx="200" cy="200" r="194" fill="#18202c" stroke="#E5B84B" strokeWidth="6" />
@@ -284,7 +286,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
   };
 
   const outcomeBanner = (
-    <div className="flex min-h-[34px] w-full items-center justify-center rounded-xl border border-white/12 bg-black/35 px-3 py-1.5 text-center">
+    <div className="flex min-h-[30px] w-full items-center justify-center rounded-xl border border-white/12 bg-black/35 px-3 py-1 text-center">
       {lastWinner ? (
         <div className="flex items-center justify-center gap-1.5 truncate text-[11px]">
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#f5b841]" />
@@ -310,7 +312,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
       <SculptedCard
         variant="gold"
         padding="sm"
-        className="flex h-full flex-col justify-between gap-2 text-center"
+        className="flex h-full min-h-0 flex-col justify-between gap-2 text-center"
       >
         <SculptedCardHeader
           icon={Disc}
@@ -318,7 +320,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
           title="Live Wheel Preview"
           subtitle={`${eventTitle || "Untitled Event"} · ${activePrizes.length} prizes · ${visualSlots.length} wedges`}
           tooltip="Reflects your unsaved wedge edits live. Test Spin simulates weighted odds without affecting real stock."
-          className="mb-0 w-full"
+          className="mb-0 w-full shrink-0"
           action={
             <div className="flex items-center gap-1.5">
               {visualSlots.length >= 2 && (
@@ -360,8 +362,8 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
             </p>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-between gap-2 pt-1">
-            <div className="flex flex-1 items-center justify-center py-1">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-between gap-2 pt-0.5">
+            <div className="flex min-h-[120px] w-full flex-1 items-center justify-center py-1.5 xl:min-h-0">
               <PreviewWheelSvg
                 visualSlots={visualSlots}
                 sliceAngle={sliceAngle}
@@ -372,7 +374,7 @@ export function WheelLivePreviewCard({ eventTitle, prizes }: WheelLivePreviewCar
               />
             </div>
 
-            <div className="flex w-full shrink-0 flex-col gap-2">
+            <div className="flex w-full shrink-0 flex-col gap-1.5">
               {outcomeBanner}
 
               <Button

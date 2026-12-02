@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { IconBadge, type IconBadgeProps } from "@/components/ui/icon-badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { playUiTap } from "@/lib/audio/sound-effects";
 import { AlertTriangle, type LucideIcon, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -132,7 +133,9 @@ export function ConfirmModal({
 
             {/* Description */}
             {description && (
-              <p className="mt-2.5 text-xs leading-relaxed text-white/70">{description}</p>
+              <ScrollArea maxHeightClass="max-h-48" className="mt-2.5">
+                <p className="text-xs leading-relaxed text-white/70">{description}</p>
+              </ScrollArea>
             )}
 
             {/* Action buttons */}

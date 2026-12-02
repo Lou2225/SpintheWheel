@@ -1317,10 +1317,6 @@ export function AdminDashboard() {
                         setEventsViewMode("directory");
                       }}
                       onSwitchEvent={(id) => void handleSelectEvent(id)}
-                      onCreateNewEvent={() => {
-                        playUiTap();
-                        setIsCreateEventOpen(true);
-                      }}
                       onUpdated={handleAdminMutationRefresh}
                     />
                   ) : (

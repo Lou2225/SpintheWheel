@@ -11,7 +11,7 @@ import { InvitesQrPanel } from "@/features/admin/invites-qr-panel";
 import { ParticipantsPayoutPanel } from "@/features/admin/participants-payout-panel";
 import { formatPesos } from "@/lib/format";
 import { useReducedMotion } from "@/lib/perf/quality-tier";
-import { ArrowLeft, CalendarRange, Plus } from "lucide-react";
+import { ArrowLeft, CalendarRange } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef } from "react";
 
@@ -31,7 +31,6 @@ interface EventWorkspacePanelProps {
   onChangeSubTab: (tab: EventWorkspaceTab) => void;
   onBackToDirectory: () => void;
   onSwitchEvent: (eventId: string) => void;
-  onCreateNewEvent: () => void;
   onUpdated: () => Promise<void>;
 }
 
@@ -50,7 +49,6 @@ export function EventWorkspacePanel({
   onChangeSubTab,
   onBackToDirectory,
   onSwitchEvent,
-  onCreateNewEvent,
   onUpdated,
 }: EventWorkspacePanelProps) {
   const reducedMotion = useReducedMotion();
@@ -125,17 +123,6 @@ export function EventWorkspacePanel({
               </div>
             )}
           </div>
-
-          <Button
-            variant="cmsPill"
-            size="sm"
-            onClick={onCreateNewEvent}
-            aria-label="Create new event"
-            className="shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5 text-[#fbcfe8]" />
-            <span className="hidden sm:inline">New Event</span>
-          </Button>
         </div>
 
         <SegmentedTabs

@@ -99,37 +99,46 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom Sleek Glass ScrollArea Styling (WebKit + Firefox, forces dark scrollbar track) */
-.custom-scroll-area {
+/* Custom Sleek Glass ScrollArea Styling (WebKit + Firefox, forces dark scrollbar track on ScrollArea & textarea fields) */
+.custom-scroll-area,
+textarea {
   color-scheme: dark;
-  transform: translateZ(0);
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
 }
 
+.custom-scroll-area {
+  transform: translateZ(0);
+  scrollbar-gutter: stable;
+}
+
 @supports (-moz-appearance: none) {
-  .custom-scroll-area {
+  .custom-scroll-area,
+  textarea {
     scrollbar-width: thin;
     scrollbar-color: rgba(251, 207, 232, 0.36) transparent;
   }
 }
 
-.custom-scroll-area::-webkit-scrollbar {
+.custom-scroll-area::-webkit-scrollbar,
+textarea::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.custom-scroll-area::-webkit-scrollbar-track {
+.custom-scroll-area::-webkit-scrollbar-track,
+textarea::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.custom-scroll-area::-webkit-scrollbar-thumb {
+.custom-scroll-area::-webkit-scrollbar-thumb,
+textarea::-webkit-scrollbar-thumb {
   background: rgba(251, 207, 232, 0.32);
   border-radius: 9999px;
 }
 
-.custom-scroll-area::-webkit-scrollbar-thumb:hover {
+.custom-scroll-area::-webkit-scrollbar-thumb:hover,
+textarea::-webkit-scrollbar-thumb:hover {
   background: rgba(251, 207, 232, 0.58);
 }
 
